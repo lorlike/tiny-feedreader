@@ -1,0 +1,75 @@
+# tiny-feedreader
+
+一个类 Miniflux 的极简在线 RSS 阅读器,内置 AI 翻译与摘要,单 Worker + D1 部署在 Cloudflare Workers 上,免费额度即可长期使用。
+
+- 需求文档:[REQUIREMENTS.md](./REQUIREMENTS.md)
+- 架构文档:[ARCHITECTURE.md](./ARCHITECTURE.md)
+
+## 功能
+
+- RSS 2.0 / Atom / RSS 1.0 订阅,Cron 定时抓取 + 手动"立即刷新"
+- 每源可独立开关:全文提取(Readability)、AI 自动摘要、AI 自动翻译
+- AI 走任意 OpenAI 兼容接口(DeepSeek / OpenAI / Kimi / OpenRouter / 本地 Ollama…)
+- 翻译为段落级双语对照,可一键切换"只看译文"
+- 未读/已读、星标(清理时永久保留)、按源浏览
+- 单用户密码登录;已读文章按可配置天数自动清理
+
+## 快速开始(本地开发)
+
+```bash
+pnpm install
+pnpm db:migrate:local     # 初始化本地 D1(首次)
+pnpm dev                  # http://localhost:8787 → /setup 设置密码
+```
+
+测试:
+
+```bash
+pnpm typecheck
+pnpm test
+```
+
+## 部署到 Cloudflare
+
+```bash
+pnpm exec wrangler login
+pnpm exec wrangler d1 create tiny-feedreader   # 回填 wrangler.toml 的 database_id
+pnpm db:migrate:remote
+pnpm deploy
+```
+
+可选但推荐:启用 API Key 静态加密(否则 Key 明文存库,设置页会提示):
+
+```bash
+pnpm exec wrangler secret put ENCRYPTION_KEY   # 输入任意 32 字节随机串
+```
+
+部署后打开 `https://<name>.<account>.workers.dev`,首次访问进入 `/setup` 设置管理员密码,再到 `/settings` 填 AI 的 Base URL / API Key / 模型名。
+
+## 配置说明
+
+| 配置 | 位置 | 说明 |
+|---|---|---|
+| 抓取调度 | `wrangler.toml` `[triggers]` | 每分钟 tick(默认);用户感知频率在源编辑页按源设置(15 分钟 ~ 每天) |
+| 数据保留 | 设置页 | 已读文章保留天数,默认 90,星标永久保留 |
+| AI 服务 | 设置页 | OpenAI 兼容 Base URL(如 `https://api.deepseek.com/v1`)、API Key、模型名 |
+| Key 加密 | `ENCRYPTION_KEY` secret | 配置后 API Key 以 AES-GCM 加密存 D1 |
+
+## 目录结构
+
+```
+src/
+├── index.ts        # Worker 入口:fetch + scheduled
+├── app.tsx         # Hono 应用、中间件(初始化/CSRF/会话)
+├── cron.ts         # 调度 tick 与每日清理
+├── jobs/           # 任务队列:抓取 / 全文提取 / AI
+├── lib/            # feed 解析、消毒、认证、AI 客户端等
+├── routes/         # 页面与 JSON 接口
+└── views/          # Hono JSX 服务端渲染
+public/             # 静态资源(app.js / style.css)
+migrations/         # D1 迁移(drizzle-kit 生成)
+```
+
+## 技术栈
+
+Hono · Drizzle ORM · Cloudflare D1 · fast-xml-parser · @mozilla/readability + linkedom · pnpm。无前端框架,无独立构建链。

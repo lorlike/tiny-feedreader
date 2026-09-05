@@ -170,7 +170,7 @@ jobs
 | GET/POST | `/feeds/:id` | 编辑(抓取间隔、三个开关、删除) |
 | POST | `/api/refresh` | 立即刷新:全部源 `next_fetch_at=now` 并入队 + 内联执行一次 tick |
 | GET/POST | `/settings` | AI 三项配置、保留天数、修改密码 |
-| GET | `/static/*` | Workers Static Assets |
+| GET | `/app.js`、`/style.css` | Workers Static Assets(`public/`) |
 
 所有 POST 校验 `Origin` 头与会话;未登录一律 302 → `/login`。
 

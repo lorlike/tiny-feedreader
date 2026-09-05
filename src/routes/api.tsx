@@ -1,0 +1,144 @@
+import { desc, eq, sql } from "drizzle-orm";
+import { Hono, type Context } from "hono";
+import { articles, jobs } from "../../schema";
+import { createDb } from "../lib/db";
+import { aiConfig } from "../lib/settings";
+import type { App } from "../types";
+import { enqueueJob, enqueueDueFeeds, executeJobs } from "../jobs/runner";
+
+type Action = "read" | "unread" | "star" | "unstar";
+
+async function unreadTotal(db: ReturnType<typeof createDb>): Promise<number> {
+  const [row] = await db.select({ count: sql<number>`count(*)` }).from(articles).where(eq(articles.isRead, false));
+  return Number(row?.count ?? 0);
+}
+
+export const apiRoutes = new Hono<App>().basePath("/api");
+
+/* ---------- 文章状态 ---------- */
+
+apiRoutes.post("/articles/:id/:action{read|unread|star|unstar}", async (c) => {
+  const id = Number(c.req.param("id"));
+  const action = c.req.param("action") as Action;
+  if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
+
+  const db = createDb(c.env);
+  const patch =
+    action === "read"
+      ? { isRead: true }
+      : action === "unread"
+        ? { isRead: false }
+        : action === "star"
+          ? { isStarred: true }
+          : { isStarred: false };
+
+  const updated = await db.update(articles).set(patch).where(eq(articles.id, id)).returning({
+    isRead: articles.isRead,
+    isStarred: articles.isStarred,
+  });
+  if (!updated[0]) return c.json({ error: "文章不存在" }, 404);
+
+  return c.json({ ok: true, ...updated[0], unreadTotal: await unreadTotal(db) });
+});
+
+/* ---------- AI ---------- */
+
+apiRoutes.post("/articles/:id/summarize", async (c) => {
+  return requestAi(c, "summary");
+});
+
+apiRoutes.post("/articles/:id/translate", async (c) => {
+  return requestAi(c, "translate");
+});
+
+async function requestAi(c: Context<App>, task: "summary" | "translate") {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
+
+  const db = createDb(c.env);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
+  if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
+
+  const [article] = await db.select().from(articles).where(eq(articles.id, id));
+  if (!article) return c.json({ error: "文章不存在" }, 404);
+  if (!article.contentHtml) return c.json({ error: "文章没有正文" }, 400);
+  if (task === "translate" && article.lang === "zh") return c.json({ error: "文章已是中文,无需翻译" }, 400);
+  const state = task === "summary" ? article.aiSummaryState : article.aiTranslationState;
+  if (state === "queued" || state === "running") return c.json({ ok: true, state }, 202);
+
+  await db
+    .update(articles)
+    .set(
+      task === "summary"
+        ? { aiSummaryState: "queued", aiSummary: null }
+        : { aiTranslationState: "queued", translatedBlocks: null },
+    )
+    .where(eq(articles.id, id));
+  await enqueueJob(c.env, "ai_article", { articleId: id, task }, { key: `ai:${id}:${task}` });
+  return c.json({ ok: true, state: "queued" }, 202);
+}
+
+/** 轮询 AI 状态:文章状态 + 最近一次 job 的状态(捕获重试耗尽的终态失败) */
+apiRoutes.get("/articles/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
+  const db = createDb(c.env);
+
+  const [article] = await db
+    .select({
+      aiSummaryState: articles.aiSummaryState,
+      aiSummary: articles.aiSummary,
+      aiTranslationState: articles.aiTranslationState,
+    })
+    .from(articles)
+    .where(eq(articles.id, id));
+  if (!article) return c.json({ error: "文章不存在" }, 404);
+
+  const latest = async (key: string): Promise<string | null> => {
+    const [job] = await db.select({ status: jobs.status }).from(jobs).where(eq(jobs.key, key)).orderBy(desc(jobs.id)).limit(1);
+    return job?.status ?? null;
+  };
+
+  return c.json({
+    ok: true,
+    ...article,
+    summaryJobStatus: await latest(`ai:${id}:summary`),
+    translateJobStatus: await latest(`ai:${id}:translate`),
+  });
+});
+
+/* ---------- 刷新 ---------- */
+
+apiRoutes.post("/refresh", async (c) => {
+  const db = createDb(c.env);
+  // 全部源标记为待抓,统一走 job 管道;内联先执行一小批,其余由每分钟 cron 消化
+  await c.env.DB.prepare("UPDATE feeds SET next_fetch_at = 0").run();
+  await enqueueDueFeeds(c.env);
+  const processed = await executeJobs(c.env, 3);
+  return c.json({ ok: true, processed, unreadTotal: await unreadTotal(db) });
+});
+
+/* ---------- 单源立即抓取 ---------- */
+
+apiRoutes.post("/feeds/:id/fetch", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
+  await enqueueJob(c.env, "fetch_feed", { feedId: id }, { key: `fetch_feed:${id}` });
+  await executeJobs(c.env, 2); // 内联跑两个 job,让"抓取"按钮有即时反馈
+  return c.json({ ok: true });
+});
+
+/* ---------- 未读数轮询 ---------- */
+
+apiRoutes.get("/unread", async (c) => {
+  const db = createDb(c.env);
+  const rows = await db
+    .select({ feedId: articles.feedId, count: sql<number>`count(*)` })
+    .from(articles)
+    .where(eq(articles.isRead, false))
+    .groupBy(articles.feedId);
+  return c.json({
+    unreadTotal: rows.reduce((sum, r) => sum + Number(r.count), 0),
+    feeds: rows.map((r) => ({ id: r.feedId, unread: Number(r.count) })),
+  });
+});

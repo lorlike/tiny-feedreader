@@ -1,0 +1,20 @@
+name = "tiny-feedreader"
+main = "src/index.ts"
+compatibility_date = "2026-08-01"
+
+# 静态资源:public/ 下文件直接命中,其余请求进 Worker
+[assets]
+directory = "./public"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "tiny-feedreader"
+# 部署前运行 `pnpm exec wrangler d1 create tiny-feedreader` 并回填真实 id
+database_id = "de4262b4-8df8-4620-8d29-4620fbd87a64"
+
+# 每分钟调度 tick + 每日 03:30 数据清理
+[triggers]
+crons = ["* * * * *", "30 3 * * *"]
+
+[observability]
+enabled = true
