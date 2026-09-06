@@ -162,7 +162,7 @@ jobs
 
 前端为 **Vite + React SPA**(`frontend/`):React 19 + React Router 7 + TanStack Query 5 + Tailwind v4,组件按 shadcn/ui 约定手写在 `src/components/ui/`(Button/Input/Card/Badge/Switch 等,zinc 主题、跟随系统暗色)。页面:文章列表(侧栏筛选 + 搜索 + 分页)、文章页(SSE 流式 AI + 双语切换)、订阅源管理、设置。交互约束见下方前端交互约束段落。
 
-**前端交互约束**:禁止使用原生 `alert` / `confirm` / `prompt` 弹窗——错误与结果提示一律用页内 toast(`app.js` 的 `toast()`,自动消失);破坏性操作(删除、全部标已读等)用**两步点击确认**:首次点击按钮进入红色待确认态并显示确认文案,再次点击才执行,超时或点击别处自动还原(`armButton()` 与表单的 `data-confirm` 两步提交)。
+**前端交互约束**:禁止使用原生 `alert` / `confirm` / `prompt` 弹窗——错误与结果提示一律用页内 toast(`ToasterProvider`,自动消失);破坏性操作(全部标已读、删除订阅源等)用 **Dialog 二次确认**(`ConfirmDialog`:标题 + 说明 + 取消/确认按钮,Radix Dialog 实现,Esc 与点击遮罩可取消)。
 
 ## 6. HTTP 接口
 

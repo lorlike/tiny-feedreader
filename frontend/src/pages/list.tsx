@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Link, useSearchParams } from "react-router";import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useSearchParams } from "react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   listArticles,
   readAll,
@@ -10,11 +11,11 @@ import {
 import type { ArticleListItem } from "@/lib/types";
 import { fmtDate } from "@/lib/utils";
 import { Layout } from "@/components/layout";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { TwoStepButton } from "@/components/two-step-button";
 import { useToast } from "@/components/toaster";
 
 const FILTERS = [
@@ -71,6 +72,7 @@ export function ListPage() {
 
   const data = listQuery.data;
   const historyMode = filter === "history";
+  const [readAllOpen, setReadAllOpen] = React.useState(false);
 
 
   return (
@@ -87,14 +89,14 @@ export function ListPage() {
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-3">
         {filter !== "history" && filter !== "starred" && (
           <div className="mb-2 flex items-center gap-2">
-            <TwoStepButton
+            <Button
               variant="ghost"
-              confirmText={feedId ? "确认:此源全部标为已读?" : "确认:全部标为已读?"}
-              className="h-7 px-2 text-xs text-muted-foreground"
-              onConfirm={() => readAllMut.mutate()}
+              size="sm"
+              className="text-xs text-muted-foreground"
+              onClick={() => setReadAllOpen(true)}
             >
               {feedId ? "此源全部标为已读" : "全部标为已读"}
-            </TwoStepButton>
+            </Button>
             <RefreshButton onDone={() => queryClient.invalidateQueries()} />
           </div>
         )}
@@ -140,6 +142,18 @@ export function ListPage() {
           </div>
         )}
       </main>
+      <ConfirmDialog
+        open={readAllOpen}
+        onOpenChange={setReadAllOpen}
+        title={feedId ? "此源全部标为已读" : "全部标为已读"}
+        description={`将把${feedId ? "此订阅源的" : "全部"}未读文章标为已读。此操作不影响浏览历史,且可通过「标为未读」恢复。`}
+        confirmText="全部标为已读"
+        busy={readAllMut.isPending}
+        onConfirm={() => {
+          setReadAllOpen(false);
+          readAllMut.mutate();
+        }}
+      />
       </div>
     </Layout>
   );

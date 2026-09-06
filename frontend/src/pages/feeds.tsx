@@ -16,7 +16,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { TwoStepButton } from "@/components/two-step-button";
+import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toaster";
 
 export function FeedsPage() {
@@ -24,6 +24,7 @@ export function FeedsPage() {
   const toast = useToast();
   const { data } = useQuery({ queryKey: ["feeds"], queryFn: listFeeds });
   const [editing, setEditing] = React.useState<number | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<Feed | null>(null);
 
   const invalidate = () => queryClient.invalidateQueries();
 
@@ -87,7 +88,7 @@ export function FeedsPage() {
                 key={f.id}
                 feed={f}
                 onEdit={() => setEditing(f.id)}
-                onDelete={() => remove.mutate(f.id)}
+                onDelete={() => setDeleteTarget(f)}
                 onFetch={() => {
                   toast({ message: "抓取中…" });
                   fetchFeedNow(f.id).then(
@@ -105,6 +106,19 @@ export function FeedsPage() {
             <p className="py-10 text-center text-muted-foreground">还没有订阅源,用上面的表单添加吧。</p>
           )}
         </div>
+
+        <ConfirmDialog
+          open={deleteTarget !== null}
+          onOpenChange={(open) => !open && setDeleteTarget(null)}
+          title="删除订阅源"
+          description={`将删除「${deleteTarget?.title ?? ""}」及其全部文章,此操作不可恢复。`}
+          confirmText="删除"
+          busy={remove.isPending}
+          onConfirm={() => {
+            if (deleteTarget) remove.mutate(deleteTarget.id);
+            setDeleteTarget(null);
+          }}
+        />
       </main>
     </Layout>
   );
@@ -145,9 +159,9 @@ function FeedRow(props: {
         <Button size="sm" variant="outline" onClick={props.onEdit}>
           编辑
         </Button>
-        <TwoStepButton size="sm" variant="outline" confirmText="确认删除?" onConfirm={props.onDelete}>
+        <Button size="sm" variant="outline" onClick={props.onDelete}>
           删除
-        </TwoStepButton>
+        </Button>
       </div>
     </div>
   );
