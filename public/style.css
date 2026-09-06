@@ -49,7 +49,8 @@ a:hover {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 1rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
   padding: 0.6rem 1.2rem;
   background: var(--panel);
   border-bottom: 1px solid var(--border);
@@ -82,12 +83,14 @@ a:hover {
 .btn {
   font: inherit;
   font-size: 0.85rem;
-  padding: 0.3rem 0.75rem;
+  line-height: 1.2;
+  padding: 0.45rem 0.8rem;
   border: 1px solid var(--border);
   border-radius: 6px;
   background: var(--panel);
   color: var(--text);
   cursor: pointer;
+  white-space: nowrap;
 }
 .btn:hover {
   border-color: var(--accent);
@@ -107,10 +110,10 @@ a:hover {
   color: var(--danger);
 }
 .btn.link {
-  border: none;
+  border: 1px solid transparent;
   background: none;
   color: var(--muted);
-  padding: 0;
+  padding: 0.45rem 0.45rem;
 }
 .btn.link:hover {
   color: var(--text);
@@ -538,20 +541,52 @@ select:focus {
     width: auto;
     border-right: none;
     border-bottom: 1px solid var(--border);
+    padding: 0.6rem;
+    gap: 0.5rem;
   }
-  .views {
-    grid-auto-flow: column;
-    justify-content: start;
+  /* 视图标签与订阅源改为可换行的流式布局,不再横向滚动 */
+  .views,
+  .feedlist {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.1rem 0.2rem;
   }
   .feedlist {
-    grid-auto-flow: column;
-    overflow-x: auto;
-    justify-content: start;
+    border-top: 1px dashed var(--border);
+    padding-top: 0.4rem;
   }
+  .views a,
+  .feedlist a {
+    padding: 0.25rem 0.55rem;
+  }
+  /* 列表项改为堆叠:源名 / 标题(最多两行) / 时间各自一行 */
   .list .item-link {
-    grid-template-columns: 1fr auto;
+    display: block;
+    padding: 0.55rem 0.2rem;
   }
   .list .item-link .feedname {
-    grid-column: 1 / -1;
+    display: block;
+    margin-bottom: 0.1rem;
+  }
+  .list .item-link .title {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+    overflow: hidden;
+  }
+  .list .item-link time {
+    display: block;
+    margin-top: 0.1rem;
+  }
+  .topbar {
+    padding: 0.5rem 0.8rem;
+    gap: 0.5rem;
+  }
+  .topbar nav {
+    gap: 0.5rem;
+  }
+  .brand {
+    font-size: 0.95rem;
   }
 }

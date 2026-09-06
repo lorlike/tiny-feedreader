@@ -1,4 +1,4 @@
-import { and, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { articles, feeds } from "../../schema";
 import { contentBlocks } from "../lib/ai";
@@ -30,21 +30,17 @@ articleRoutes.get("/", async (c) => {
   const unreadByFeed = new Map(unreadRows.map((r) => [r.feedId, Number(r.count)]));
   const unreadTotal = unreadRows.reduce((sum, r) => sum + Number(r.count), 0);
 
-  // 文章列表:游标分页(publishedAt, id)
+  // 文章列表:
+  //  - 按源查看:按源内条目顺序(HN best 等排名型源)→ id 升序,游标向后翻
+  //  - 全局视图:按发布时间倒序,游标 (publishedAt, id) 向前翻
   const conds = [];
   if (filter === "unread") conds.push(eq(articles.isRead, false));
   else if (filter === "starred") conds.push(eq(articles.isStarred, true));
   if (feedId) conds.push(eq(articles.feedId, feedId));
 
-  const cursorParam = c.req.query("cursor");
-  if (cursorParam) {
-    const [cp, ci] = cursorParam.split(",").map(Number);
-    if (Number.isInteger(cp) && Number.isInteger(ci)) {
-      conds.push(or(lt(articles.publishedAt, cp), and(eq(articles.publishedAt, cp), lt(articles.id, ci))));
-    }
-  }
-
-  const rows = await db
+  let rows;
+  let moreHref: string | null = null;
+  const baseQuery = db
     .select({
       id: articles.id,
       title: articles.title,
@@ -54,14 +50,40 @@ articleRoutes.get("/", async (c) => {
       feedTitle: feedTitleSql,
     })
     .from(articles)
-    .innerJoin(feeds, eq(articles.feedId, feeds.id))
-    .where(conds.length > 0 ? and(...conds) : undefined)
-    .orderBy(desc(articles.publishedAt), desc(articles.id))
-    .limit(PAGE_SIZE + 1);
+    .innerJoin(feeds, eq(articles.feedId, feeds.id));
 
-  const hasMore = rows.length > PAGE_SIZE;
+  if (feedId) {
+    const cursor = Number(c.req.query("cursor"));
+    if (Number.isInteger(cursor) && cursor > 0) conds.push(gt(articles.id, cursor));
+    rows = await baseQuery
+      .where(conds.length > 0 ? and(...conds) : undefined)
+      .orderBy(asc(articles.id))
+      .limit(PAGE_SIZE + 1);
+    const hasMore = rows.length > PAGE_SIZE;
+    const last = rows[PAGE_SIZE - 1];
+    if (hasMore && last) {
+      moreHref = `/?filter=${filter}&feed=${feedId}&cursor=${last.id}`;
+    }
+  } else {
+    const cursorParam = c.req.query("cursor");
+    if (cursorParam) {
+      const [cp, ci] = cursorParam.split(",").map(Number);
+      if (Number.isInteger(cp) && Number.isInteger(ci)) {
+        conds.push(or(lt(articles.publishedAt, cp), and(eq(articles.publishedAt, cp), lt(articles.id, ci))));
+      }
+    }
+    rows = await baseQuery
+      .where(conds.length > 0 ? and(...conds) : undefined)
+      .orderBy(desc(articles.publishedAt), desc(articles.id))
+      .limit(PAGE_SIZE + 1);
+    const hasMore = rows.length > PAGE_SIZE;
+    const last = rows[PAGE_SIZE - 1];
+    if (hasMore && last) {
+      moreHref = `/?filter=${filter}&cursor=${last.publishedAt},${last.id}`;
+    }
+  }
+
   const pageRows = rows.slice(0, PAGE_SIZE);
-  const last = pageRows[pageRows.length - 1];
 
   return c.html(
     <ListPage
@@ -69,7 +91,7 @@ articleRoutes.get("/", async (c) => {
       activeFeed={feedId}
       feeds={feedRows.map((f) => ({ id: f.id, title: f.title, unread: unreadByFeed.get(f.id) ?? 0 }))}
       items={pageRows}
-      nextCursor={hasMore && last ? { publishedAt: last.publishedAt, id: last.id } : null}
+      moreHref={moreHref}
       unreadTotal={unreadTotal}
       msg={c.req.query("msg")}
     />,

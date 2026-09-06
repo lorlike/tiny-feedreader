@@ -22,10 +22,10 @@ export const ListPage: FC<{
   activeFeed: number | null;
   feeds: FeedLink[];
   items: ListItem[];
-  nextCursor: { publishedAt: number; id: number } | null;
+  moreHref: string | null;
   unreadTotal: number;
   msg?: string;
-}> = ({ filter, activeFeed, feeds, items, nextCursor, unreadTotal, msg }) => (
+}> = ({ filter, activeFeed, feeds, items, moreHref, unreadTotal, msg }) => (
   <Layout title="文章">
     <Nav />
     <Flash msg={msg} />
@@ -74,12 +74,9 @@ export const ListPage: FC<{
           ))}
         </ul>
         {items.length === 0 && <p class="empty">这里空空如也。</p>}
-        {nextCursor && (
-          <a
-            class="more"
-            href={`/?filter=${filter}${activeFeed ? `&feed=${activeFeed}` : ""}&cursor=${nextCursor.publishedAt},${nextCursor.id}`}
-          >
-            更早的文章 →
+        {moreHref && (
+          <a class="more" href={moreHref}>
+            更多文章 →
           </a>
         )}
       </main>

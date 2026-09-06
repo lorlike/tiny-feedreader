@@ -40,8 +40,8 @@ export const FeedsPage: FC<{ feeds: FeedRow[]; msg?: string }> = ({ feeds, msg }
             <div class="feed-main">
               <a class="feed-title" href={`/?filter=all&feed=${f.id}`}>
                 {f.title}
+                {f.unread > 0 && <span class="badge">{f.unread}</span>}
               </a>
-              {f.unread > 0 && <span class="badge">{f.unread}</span>}
               <span class="url">{f.url}</span>
               <span class="meta">
                 每 {f.fetchIntervalMin} 分钟抓取
