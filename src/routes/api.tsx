@@ -65,7 +65,11 @@ async function requestAi(c: Context<App>, task: "summary" | "translate") {
   if (!article.contentHtml) return c.json({ error: "文章没有正文" }, 400);
   if (task === "translate" && article.lang === "zh") return c.json({ error: "文章已是中文,无需翻译" }, 400);
   const state = task === "summary" ? article.aiSummaryState : article.aiTranslationState;
-  if (state === "queued" || state === "running") return c.json({ ok: true, state }, 202);
+  if (state === "queued" || state === "running") {
+    // 已在队列:再踢一次执行器(本地 dev 无 cron,靠这里消化任务)
+    c.executionCtx.waitUntil(executeJobs(c.env, 3));
+    return c.json({ ok: true, state }, 202);
+  }
 
   await db
     .update(articles)
@@ -76,6 +80,8 @@ async function requestAi(c: Context<App>, task: "summary" | "translate") {
     )
     .where(eq(articles.id, id));
   await enqueueJob(c.env, "ai_article", { articleId: id, task }, { key: `ai:${id}:${task}` });
+  // 入队后立即后台执行:dev 没有定时任务,生产也不必等下一分钟的 cron
+  c.executionCtx.waitUntil(executeJobs(c.env, 3));
   return c.json({ ok: true, state: "queued" }, 202);
 }
 
