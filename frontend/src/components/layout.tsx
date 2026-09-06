@@ -1,6 +1,7 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { logout } from "@/lib/api";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 /** 全局顶栏 + 页面出口 */
 export function Layout({ children }: { children: React.ReactNode }) {
@@ -31,7 +32,8 @@ function NavLinks() {
     isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground";
 
   return (
-    <nav className="flex items-center gap-4 text-sm">
+    <nav className="flex items-center gap-3 text-sm">
+      <ThemeToggle />
       <NavLink to="/feeds" className={linkCls}>
         订阅源
       </NavLink>
