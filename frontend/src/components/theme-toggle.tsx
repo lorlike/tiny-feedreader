@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Monitor, Moon, Sun } from "lucide-react";
-import { applyTheme, getStoredTheme, resolvedDark, type Theme } from "@/lib/theme";
+import { applyTheme, getStoredTheme, type Theme } from "@/lib/theme";
 import { Button } from "@/components/ui/button";
 
 const ORDER: Theme[] = ["light", "dark", "system"];
@@ -35,7 +35,7 @@ export function ThemeToggle() {
       title={labelFor(theme)}
       aria-label={labelFor(theme)}
     >
-      {iconFor(resolvedDark(theme) ? "dark" : "light")}
+      {iconFor(theme)}
       <span className="sr-only">{labelFor(theme)}</span>
     </Button>
   );
