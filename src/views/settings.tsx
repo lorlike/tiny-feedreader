@@ -41,7 +41,7 @@ export const SettingsPage: FC<{
 
           <h2>数据保留</h2>
           <label>
-            已读文章保留天数(星标永久保留)
+            已读文章保留天数(收藏永久保留)
             <input type="number" name="retention_days" min={7} max={3650} value={retentionDays} />
           </label>
 

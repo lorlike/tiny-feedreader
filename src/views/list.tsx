@@ -14,7 +14,7 @@ export type ListItem = {
 const FILTERS: { key: string; label: string }[] = [
   { key: "unread", label: "未读" },
   { key: "all", label: "全部" },
-  { key: "starred", label: "星标" },
+  { key: "starred", label: "收藏" },
 ];
 
 export const ListPage: FC<{

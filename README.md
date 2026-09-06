@@ -11,7 +11,7 @@
 - 每源可独立开关:全文提取(Readability)、AI 自动摘要、AI 自动翻译
 - AI 走任意 OpenAI 兼容接口(DeepSeek / OpenAI / Kimi / OpenRouter / 本地 Ollama…)
 - 翻译为段落级双语对照,可一键切换"只看译文"
-- 未读/已读、星标(清理时永久保留)、按源浏览
+- 未读/已读、收藏(清理时永久保留)、按源浏览
 - 单用户密码登录;已读文章按可配置天数自动清理
 
 ## 快速开始(本地开发)
@@ -51,7 +51,7 @@ pnpm exec wrangler secret put ENCRYPTION_KEY   # 输入任意 32 字节随机串
 | 配置 | 位置 | 说明 |
 |---|---|---|
 | 抓取调度 | `wrangler.toml` `[triggers]` | 每分钟 tick(默认);用户感知频率在源编辑页按源设置(15 分钟 ~ 每天) |
-| 数据保留 | 设置页 | 已读文章保留天数,默认 90,星标永久保留 |
+| 数据保留 | 设置页 | 已读文章保留天数,默认 90,收藏永久保留 |
 | AI 服务 | 设置页 | OpenAI 兼容 Base URL(如 `https://api.deepseek.com/v1`)、API Key、模型名 |
 | Key 加密 | `ENCRYPTION_KEY` secret | 配置后 API Key 以 AES-GCM 加密存 D1 |
 

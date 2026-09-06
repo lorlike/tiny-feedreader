@@ -9,7 +9,7 @@ export async function runTick(env: Env, jobLimit = 5): Promise<number> {
   return executeJobs(env, jobLimit);
 }
 
-/** 每日清理:已读且超期的文章删除(星标永久保留),顺带清掉旧 job 记录 */
+/** 每日清理:已读且超期的文章删除(收藏永久保留),顺带清掉旧 job 记录 */
 export async function runPrune(env: Env): Promise<void> {
   const db = createDb(env);
   const row = await loadSettings(db);
