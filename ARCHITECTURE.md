@@ -113,7 +113,7 @@ jobs
   INDEX(status, run_at)         -- 领取查询专用
 ```
 
-不做全文搜索,因此无 FTS 表;正文只存消毒后的 HTML(单份),双语渲染由 `translated_blocks` 按块对齐,不重复存原文。
+不做全文搜索引擎:搜索为标题+正文的 LIKE 扫描(个人量级、D1 免费行读额度内足够,中文任意长度可用),`%`/`_` 已转义;正文只存消毒后的 HTML(单份),双语渲染由 `translated_blocks` 按块对齐,不重复存原文。将来量大可演进 FTS5(需同步维护 content_text 列)。
 
 **容量估算**:50 个源 × 10 篇/天 × 平均 2KB 正文 ≈ 1MB/天;90 天清理滚动占用 ≈ 100MB,远低于 D1 免费额度,全部永久保留也可支撑数年。
 
@@ -161,7 +161,7 @@ jobs
 |---|---|---|
 | GET/POST | `/setup` | 首次访问(未设密码)强制进入;设置密码后永久关闭 |
 | GET/POST | `/login`、POST `/logout` | 密码登录 / 退出 |
-| GET | `/` | 文章列表,`?filter=unread\|all\|starred&feed=<id>&cursor=<id>` 游标分页 |
+| GET | `/` | 文章列表,`?filter=unread\|all\|starred&feed=<id>&q=<关键词>&cursor=<id>` 游标分页;q 为标题+正文 LIKE 搜索 |
 | GET | `/article/:id` | 文章页;打开即标已读 |
 | POST | `/api/articles/:id/read\|unread\|star\|unstar` | JSON,返回更新后的状态 |
 | POST | `/api/articles/:id/summarize\|translate` | 入队 AI job,返回 202;状态见下 |
@@ -324,4 +324,4 @@ Worker 之间通过公网 URL 互相抓取时,如果双方都在**同一账号�
 
 ## 12. 未来扩展(本文档仅登记,不设计)
 
-OPML 导入导出、全文搜索(D1 FTS5)、键盘快捷键、ETag 之外的字节级去重、AI 多模型按源指定、Vercel 适配层(替换 jobs 轮询为平台队列)。
+OPML 导入导出、键盘快捷键、ETag 之外的字节级去重、AI 多模型按源指定、FTS5 全文搜索(内容量级增长后替换 LIKE)、Vercel 适配层(替换 jobs 轮询为平台队列)。

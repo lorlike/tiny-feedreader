@@ -223,6 +223,7 @@ input[type="text"],
 input[type="password"],
 input[type="url"],
 input[type="number"],
+input[type="search"],
 textarea,
 select {
   font: inherit;
@@ -262,6 +263,27 @@ select:focus {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 0.1rem;
+}
+
+.search {
+  margin-bottom: 0.4rem;
+}
+
+.search-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 0 0 0.4rem;
+  padding: 0.4rem 0.7rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+.search-hint a {
+  margin-left: auto;
 }
 
 .views a,

@@ -20,17 +20,23 @@ const FILTERS: { key: string; label: string }[] = [
 export const ListPage: FC<{
   filter: string;
   activeFeed: number | null;
+  q: string;
+  resultCount: number | null;
   feeds: FeedLink[];
   items: ListItem[];
   moreHref: string | null;
   unreadTotal: number;
   msg?: string;
-}> = ({ filter, activeFeed, feeds, items, moreHref, unreadTotal, msg }) => (
+}> = ({ filter, activeFeed, q, resultCount, feeds, items, moreHref, unreadTotal, msg }) => (
   <Layout title="文章">
     <Nav />
     <Flash msg={msg} />
     <div class="shell">
       <aside class="sidebar" id="sidebar">
+        <form class="search" method="get" action="/">
+          {activeFeed && <input type="hidden" name="feed" value={activeFeed} />}
+          <input type="search" name="q" value={q} placeholder="搜索标题与正文…" />
+        </form>
         <div class="views">
           {FILTERS.map((f) => (
             <a href={`/?filter=${f.key}`} class={filter === f.key && activeFeed === null ? "active" : ""}>
@@ -50,6 +56,12 @@ export const ListPage: FC<{
         </div>
       </aside>
       <main class="main">
+        {q && (
+          <p class="search-hint">
+            搜索 “{q}”:{resultCount ?? 0} 条结果
+            <a href={`/?filter=${filter}${activeFeed ? `&feed=${activeFeed}` : ""}`}>清除</a>
+          </p>
+        )}
         <ul class="list" id="article-list">
           {items.map((a) => (
             <li class={a.isRead ? "read" : "unread"} data-id={a.id}>

@@ -38,6 +38,23 @@ articleRoutes.get("/", async (c) => {
   else if (filter === "starred") conds.push(eq(articles.isStarred, true));
   if (feedId) conds.push(eq(articles.feedId, feedId));
 
+  // 全文搜索:标题 + 正文 LIKE(个人量级足够;%/_ 转义防止通配符注入)
+  const q = (c.req.query("q") ?? "").trim();
+  let resultCount: number | null = null;
+  if (q) {
+    const pattern = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
+    conds.push(
+      sql`(${articles.title} LIKE ${pattern} ESCAPE '\\' OR ${articles.contentHtml} LIKE ${pattern} ESCAPE '\\')`,
+    );
+    const [cnt] = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(articles)
+      .innerJoin(feeds, eq(articles.feedId, feeds.id))
+      .where(and(...conds));
+    resultCount = Number(cnt?.n ?? 0);
+  }
+  const qSuffix = q ? `&q=${encodeURIComponent(q)}` : "";
+
   let rows;
   let moreHref: string | null = null;
   const baseQuery = db
@@ -62,7 +79,7 @@ articleRoutes.get("/", async (c) => {
     const hasMore = rows.length > PAGE_SIZE;
     const last = rows[PAGE_SIZE - 1];
     if (hasMore && last) {
-      moreHref = `/?filter=${filter}&feed=${feedId}&cursor=${last.id}`;
+      moreHref = `/?filter=${filter}&feed=${feedId}${qSuffix}&cursor=${last.id}`;
     }
   } else {
     const cursorParam = c.req.query("cursor");
@@ -79,7 +96,7 @@ articleRoutes.get("/", async (c) => {
     const hasMore = rows.length > PAGE_SIZE;
     const last = rows[PAGE_SIZE - 1];
     if (hasMore && last) {
-      moreHref = `/?filter=${filter}&cursor=${last.publishedAt},${last.id}`;
+      moreHref = `/?filter=${filter}${qSuffix}&cursor=${last.publishedAt},${last.id}`;
     }
   }
 
@@ -89,6 +106,8 @@ articleRoutes.get("/", async (c) => {
     <ListPage
       filter={filter}
       activeFeed={feedId}
+      q={q}
+      resultCount={resultCount}
       feeds={feedRows.map((f) => ({ id: f.id, title: f.title, unread: unreadByFeed.get(f.id) ?? 0 }))}
       items={pageRows}
       moreHref={moreHref}
