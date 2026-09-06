@@ -312,6 +312,10 @@ pnpm exec wrangler deploy
 
 本地开发:`pnpm exec wrangler dev`(miniflare 本地 D1,`--local` 迁移),首次访问 `/setup` 初始化。可选 GitHub Actions + `wrangler-action` 在 push 到 main 时自动部署。
 
+### 已知限制:同账号 workers.dev 互访
+
+Worker 之间通过公网 URL 互相抓取时,如果双方都在**同一账号的 workers.dev** 下(如本 reader 抓自建 feedhub),Cloudflare 的递归调用保护会拦截该请求,表现为 fetch 超时或 1042 类错误,job 进入退避重试循环。**解法:给被调用方绑定自定义域名**(自有域名托管到 Cloudflare 即可),或改用 Service Binding。已实测:feedhub 绑定自定义域名后抓取恢复正常。
+
 ## 11. 测试策略
 
 - **单测**(vitest + `@cloudflare/vitest-pool-workers`):feedparse 归一化(RSS/Atom/RDF 样本)、sanitize 白名单、auth 的 PBKDF2/HMAC、lang 检测、AI 分块对齐的 JSON 解析容错。
