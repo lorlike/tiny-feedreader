@@ -39,17 +39,87 @@ export async function chat(cfg: AiConfig, messages: ChatMessage[], timeoutMs = 1
   return content.trim();
 }
 
+/**
+ * 流式对话:模型每产出一段文本就通过 onDelta 回调,最终返回完整文本。
+ * 供应商不支持 stream 时(content-type 非 SSE)回落为一次性返回。
+ */
+export async function chatStream(
+  cfg: AiConfig,
+  messages: ChatMessage[],
+  onDelta: (text: string) => void,
+  timeoutMs = 120_000,
+): Promise<string> {
+  let res: Response;
+  try {
+    res = await fetch(endpoint(cfg.baseUrl), {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
+      body: JSON.stringify({ model: cfg.model, messages, temperature: 0.2, stream: true }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    throw new AiError(`AI 接口连接失败:${e instanceof Error ? e.message : e}`, true);
+  }
+  if (!res.ok) {
+    const body = (await res.text()).slice(0, 300);
+    throw new AiError(`AI 接口返回 HTTP ${res.status}:${body}`, res.status === 429 || res.status >= 500);
+  }
+
+  const contentType = res.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/event-stream")) {
+    const data = (await res.json()) as { choices?: { message?: { content?: unknown } }[] };
+    const content = data.choices?.[0]?.message?.content;
+    if (typeof content !== "string" || !content.trim()) throw new AiError("AI 返回内容为空", true);
+    onDelta(content);
+    return content.trim();
+  }
+
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  let full = "";
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let newline: number;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (!payload || payload === "[DONE]") continue;
+      try {
+        const delta = (JSON.parse(payload) as { choices?: { delta?: { content?: unknown } }[] })
+          .choices?.[0]?.delta?.content;
+        if (typeof delta === "string" && delta) {
+          full += delta;
+          onDelta(delta);
+        }
+      } catch {
+        // 单行 JSON 解析失败(跨块截断等)忽略该行
+      }
+    }
+  }
+  if (!full.trim()) throw new AiError("AI 返回内容为空", true);
+  return full.trim();
+}
+
 /* ---------------- 摘要 ---------------- */
 
 const SUMMARY_SYSTEM =
   "你是阅读助手。根据给出的文章用简体中文输出 3~5 句要点摘要:忠实原文、不添加观点、不编造信息。只输出摘要正文,不要任何前缀或格式标记。";
 
-export async function summarize(cfg: AiConfig, title: string, plainText: string): Promise<string> {
+export function summaryMessages(title: string, plainText: string): ChatMessage[] {
   const body = plainText.length > 8000 ? `${plainText.slice(0, 8000)}…(后文截断)` : plainText;
-  return chat(cfg, [
+  return [
     { role: "system", content: SUMMARY_SYSTEM },
     { role: "user", content: `标题:${title}\n\n正文:\n${body}` },
-  ]);
+  ];
+}
+
+export async function summarize(cfg: AiConfig, title: string, plainText: string): Promise<string> {
+  return chat(cfg, summaryMessages(title, plainText));
 }
 
 /* ---------------- 正文分块(翻译与双语渲染共用,保证对齐) ---------------- */

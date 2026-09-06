@@ -55,9 +55,13 @@ export const ArticlePage: FC<{
         <section class="ai-box" id="summary-box" data-state={article.aiSummaryState}>
           <div class="ai-head">
             <h2>AI 摘要</h2>
-            {(article.aiSummaryState === "none" || article.aiSummaryState === "error") && aiConfigured && (
+            {aiConfigured && article.aiSummaryState !== "done" && (
               <button class="btn" type="button" data-action="ai-summarize">
-                {article.aiSummaryState === "error" ? "重试摘要" : "生成摘要"}
+                {article.aiSummaryState === "error"
+                  ? "重试摘要"
+                  : article.aiSummaryState === "none"
+                    ? "生成摘要"
+                    : "重新生成"}
               </button>
             )}
             {!aiConfigured && <span class="hint">未配置 AI 服务(设置页)</span>}
@@ -76,9 +80,13 @@ export const ArticlePage: FC<{
         <section class="ai-box" id="translate-box" data-state={article.aiTranslationState} hidden={article.lang === "zh"}>
           <div class="ai-head">
             <h2>翻译</h2>
-            {(article.aiTranslationState === "none" || article.aiTranslationState === "error") && aiConfigured && (
+            {aiConfigured && article.aiTranslationState !== "done" && (
               <button class="btn" type="button" data-action="ai-translate">
-                {article.aiTranslationState === "error" ? "重试翻译" : "翻译为中文"}
+                {article.aiTranslationState === "error"
+                  ? "重试翻译"
+                  : article.aiTranslationState === "none"
+                    ? "翻译为中文"
+                    : "重新翻译"}
               </button>
             )}
             {translated && (

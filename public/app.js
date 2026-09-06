@@ -31,35 +31,78 @@ document.addEventListener("submit", (e) => {
   if (form && !confirm(form.dataset.confirm)) e.preventDefault();
 });
 
-/* ---------- AI 轮询 ---------- */
+/* ---------- 手动 AI:fetch 流式读取 SSE 并实时渲染 ---------- */
 
-function pollArticle(id, task, btn, busyText) {
+async function consumeSSE(res, onEvent) {
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buf = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf += decoder.decode(value, { stream: true });
+    let newline;
+    while ((newline = buf.indexOf("\n")) >= 0) {
+      const line = buf.slice(0, newline).trim();
+      buf = buf.slice(newline + 1);
+      if (!line.startsWith("data:")) continue;
+      const payload = line.slice(5).trim();
+      if (payload) onEvent(JSON.parse(payload));
+    }
+  }
+}
+
+async function streamAI(id, task, btn, busyText) {
   setButton(btn, busyText, true);
-  let tries = 0;
-  const timer = setInterval(async () => {
-    tries += 1;
-    if (tries > 300) {
-      clearInterval(timer);
-      setButton(btn, "超时,请刷新页面", true);
-      return;
+  const box = document.getElementById(task === "summarize" ? "summary-box" : "translate-box");
+  const summaryEl = document.getElementById("summary-body");
+  const content = document.getElementById("article-content");
+  const blockDivs = content ? [...content.querySelectorAll(".block")] : [];
+  try {
+    const res = await fetch(`/api/articles/${id}/${task}/stream`, { method: "POST" });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `HTTP ${res.status}`);
     }
-    try {
-      const data = await fetch(`/api/articles/${id}`).then((r) => r.json());
-      const state = task === "summary" ? data.aiSummaryState : data.aiTranslationState;
-      const jobStatus = task === "summary" ? data.summaryJobStatus : data.translateJobStatus;
-      const jobActive = jobStatus === "pending" || jobStatus === "running";
-      const failed = state === "error" || (jobStatus === "error" && !jobActive);
-      if (state === "done" && !jobActive) {
-        clearInterval(timer);
-        location.reload();
-      } else if (failed) {
-        clearInterval(timer);
-        setButton(btn, "失败,点击重试", false);
+    box.querySelectorAll(".hint").forEach((h) => (h.hidden = true));
+    await consumeSSE(res, (ev) => {
+      if (ev.delta && summaryEl) {
+        summaryEl.hidden = false;
+        summaryEl.textContent += ev.delta;
+      } else if (ev.blocks) {
+        for (const [idx, text] of Object.entries(ev.blocks)) {
+          const block = blockDivs[Number(idx)];
+          if (!block || !text) continue;
+          let t = block.querySelector(".trans");
+          if (!t) {
+            t = document.createElement("div");
+            t.className = "trans";
+            block.appendChild(t);
+          }
+          t.textContent = text;
+        }
+      } else if (ev.error) {
+        box.dataset.state = "error";
+        throw new Error(ev.error);
+      } else if (ev.done) {
+        if (task === "summarize") {
+          box.dataset.state = "done";
+          btn.hidden = true;
+        } else {
+          location.reload();
+        }
       }
-    } catch {
-      /* 网络抖动,继续轮询 */
+    });
+  } catch (err) {
+    box.dataset.state = "error";
+    const hint = box.querySelector(".hint");
+    if (hint) {
+      hint.hidden = false;
+      hint.textContent = `✗ ${err.message}`;
+      hint.className = "hint error";
     }
-  }, 2000);
+    setButton(btn, "失败,点击重试", false);
+  }
 }
 
 /* ---------- 立即刷新(轮询未读数,稳定后重载) ---------- */
@@ -130,11 +173,9 @@ document.addEventListener("click", async (e) => {
         btn.textContent = data.isRead ? "○" : "●";
       }
     } else if (action === "ai-summarize") {
-      pollArticle(closestId(btn), "summary", btn, "生成中…");
-      await post(`/api/articles/${closestId(btn)}/summarize`);
+      await streamAI(closestId(btn), "summarize", btn, "生成中…");
     } else if (action === "ai-translate") {
-      pollArticle(closestId(btn), "translate", btn, "翻译中…");
-      await post(`/api/articles/${closestId(btn)}/translate`);
+      await streamAI(closestId(btn), "translate", btn, "翻译中…");
     } else if (action === "toggle-translation") {
       const content = document.getElementById("article-content");
       const only = content.classList.toggle("translation-only");
