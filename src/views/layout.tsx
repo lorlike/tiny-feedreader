@@ -38,14 +38,18 @@ export const Nav: FC<{ refresh?: boolean }> = ({ refresh = true }) => (
     </a>
     <nav>
       {refresh && (
-        <button class="btn" type="button" id="refresh-btn" data-action="refresh">
+        <button class="navlink" type="button" id="refresh-btn" data-action="refresh">
           刷新
         </button>
       )}
-      <a href="/feeds">订阅源</a>
-      <a href="/settings">设置</a>
+      <a class="navlink" href="/feeds">
+        订阅源
+      </a>
+      <a class="navlink" href="/settings">
+        设置
+      </a>
       <form method="post" action="/logout" class="inline">
-        <button class="btn link" type="submit">
+        <button class="navlink" type="submit">
           退出
         </button>
       </form>

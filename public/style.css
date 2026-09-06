@@ -71,17 +71,24 @@ a:hover {
   gap: 0.9rem;
 }
 
-.topbar nav a {
-  color: var(--muted);
-}
-.topbar nav a:hover {
-  color: var(--text);
-}
-/* 退出按钮与相邻链接(订阅源/设置)完全同款 */
-.topbar nav .btn.link {
+.topbar nav a,
+.topbar nav button {
   font: inherit;
   padding: 0;
   border: none;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.topbar nav a:hover,
+.topbar nav button:hover {
+  color: var(--text);
+}
+.topbar nav button:disabled {
+  color: var(--muted);
+  opacity: 0.6;
+  cursor: default;
 }
 
 /* ---------- 通用控件 ---------- */
