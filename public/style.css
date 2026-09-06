@@ -77,6 +77,12 @@ a:hover {
 .topbar nav a:hover {
   color: var(--text);
 }
+/* 退出按钮与相邻链接(订阅源/设置)完全同款 */
+.topbar nav .btn.link {
+  font: inherit;
+  padding: 0;
+  border: none;
+}
 
 /* ---------- 通用控件 ---------- */
 
