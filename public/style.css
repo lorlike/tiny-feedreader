@@ -263,6 +263,7 @@ select:focus {
 .views,
 .feedlist {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.1rem;
 }
 
@@ -523,6 +524,7 @@ select:focus {
 }
 .feed-main {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.1rem;
   min-width: 0;
 }
@@ -567,6 +569,10 @@ select:focus {
     display: flex;
     flex-wrap: wrap;
     gap: 0.1rem 0.2rem;
+  }
+  .views a,
+  .feedlist a {
+    max-width: 100%;
   }
   .feedlist {
     border-top: 1px dashed var(--border);
