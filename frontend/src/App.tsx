@@ -1,6 +1,5 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Navigate, Route, Routes } from "react-router";
-import { getSession } from "./lib/api";
+import { useSession } from "./lib/session";
 import { AuthPage } from "./pages/auth";
 import { ArticlePage } from "./pages/article";
 import { FeedsPage } from "./pages/feeds";
@@ -9,13 +8,9 @@ import { SettingsPage } from "./pages/settings";
 import { Skeleton } from "./components/ui/skeleton";
 
 export function App() {
-  const { data: session, isLoading } = useQuery({
-    queryKey: ["session"],
-    queryFn: getSession,
-    retry: false,
-  });
+  const { session } = useSession();
 
-  if (isLoading || !session) {
+  if (session === null) {
     return (
       <div className="mx-auto max-w-3xl space-y-4 p-8">
         <Skeleton className="h-8 w-48" />
@@ -37,10 +32,4 @@ export function App() {
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
-}
-
-/** 供登录/登出后刷新会话状态 */
-export function useRefreshSession() {
-  const queryClient = useQueryClient();
-  return () => queryClient.invalidateQueries({ queryKey: ["session"] });
 }

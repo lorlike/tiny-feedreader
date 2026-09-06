@@ -20,6 +20,7 @@ import {
   sessionCookie,
   verifyPassword,
   verifySessionValue,
+  requestIsSecure,
 } from "../lib/auth";
 import { encryptText, randomBase64 } from "../lib/crypto";
 import { createDb } from "../lib/db";
@@ -340,7 +341,7 @@ apiRoutes.post("/setup", async (c) => {
     .onConflictDoUpdate({ target: settings.id, set: { passwordHash: hash, passwordSalt: salt, sessionSecret } });
 
   const session = await createSessionValue(sessionSecret);
-  c.header("set-cookie", sessionCookie(session.value, session.maxAge));
+  c.header("set-cookie", sessionCookie(session.value, session.maxAge, requestIsSecure(c.req.raw)));
   return c.json({ ok: true });
 });
 
@@ -366,7 +367,7 @@ apiRoutes.post("/login", async (c) => {
   const db = createDb(c.env);
   await db.update(settings).set({ loginFailures: 0, lockedUntil: 0 }).where(eq(settings.id, 1));
   const session = await createSessionValue(row.sessionSecret!);
-  c.header("set-cookie", sessionCookie(session.value, session.maxAge));
+  c.header("set-cookie", sessionCookie(session.value, session.maxAge, requestIsSecure(c.req.raw)));
   return c.json({ ok: true });
 });
 
@@ -615,6 +616,6 @@ apiRoutes.post("/settings/password", async (c) => {
   const sessionSecret = randomBase64(32); // 轮换即全端下线
   await db.update(settings).set({ passwordHash: hash, passwordSalt: salt, sessionSecret }).where(eq(settings.id, 1));
   const session = await createSessionValue(sessionSecret);
-  c.header("set-cookie", sessionCookie(session.value, session.maxAge));
+  c.header("set-cookie", sessionCookie(session.value, session.maxAge, requestIsSecure(c.req.raw)));
   return c.json({ ok: true });
 });

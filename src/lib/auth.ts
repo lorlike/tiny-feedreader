@@ -62,10 +62,16 @@ export function parseCookies(header: string | undefined): Record<string, string>
   return out;
 }
 
-export function sessionCookie(value: string, maxAge: number): string {
-  return `session=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; HttpOnly; Secure; SameSite=Lax`;
+export function sessionCookie(value: string, maxAge: number, secure = true): string {
+  return `session=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAge}; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
+
+/** 请求是否经由 HTTPS(考虑 Cloudflare 的 X-Forwarded-Proto);http 场景不下发 Secure cookie */
+export function requestIsSecure(req: Request): boolean {
+  const proto = (req.headers.get("x-forwarded-proto") ?? new URL(req.url).protocol).replace(":", "").toLowerCase();
+  return proto === "https";
 }
 
 export function clearedSessionCookie(): string {
-  return "session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax";
+  return "session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax";
 }

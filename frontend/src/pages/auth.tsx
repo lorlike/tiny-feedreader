@@ -1,13 +1,13 @@
 import { useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { login, setup } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
 /** 首次初始化(setup)与登录共用页面;成功后刷新会话状态进入应用 */
 export function AuthPage({ mode }: { mode: "setup" | "login" }) {
-  const queryClient = useQueryClient();
+  const { reload } = useSession();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -19,7 +19,7 @@ export function AuthPage({ mode }: { mode: "setup" | "login" }) {
     try {
       if (mode === "setup") await setup(password);
       else await login(password);
-      await queryClient.invalidateQueries({ queryKey: ["session"] });
+      await reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "操作失败");
     } finally {

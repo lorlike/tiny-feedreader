@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useNavigate } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
 import { logout } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /** 全局顶栏 + 页面出口 */
@@ -20,11 +20,11 @@ export function Layout({ children }: { children: React.ReactNode }) {
 
 function NavLinks() {
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
+  const { reload } = useSession();
 
   const handleLogout = async () => {
     await logout();
-    queryClient.clear();
+    await reload();
     navigate("/", { replace: true });
   };
 
