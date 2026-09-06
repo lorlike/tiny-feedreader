@@ -113,6 +113,7 @@ export function FeedsPage() {
           title="删除订阅源"
           description={`将删除「${deleteTarget?.title ?? ""}」及其全部文章,此操作不可恢复。`}
           confirmText="删除"
+          confirmVariant="destructive"
           busy={remove.isPending}
           onConfirm={() => {
             if (deleteTarget) remove.mutate(deleteTarget.id);
