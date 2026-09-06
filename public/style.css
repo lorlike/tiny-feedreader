@@ -85,10 +85,6 @@ a:hover {
 .topbar nav button:hover {
   color: var(--text);
 }
-/* 退出按钮外层的 form 不参与布局,避免 inline 盒的基线对齐把按钮顶偏 */
-.topbar nav .inline {
-  display: contents;
-}
 .topbar nav button:disabled {
   color: var(--muted);
   opacity: 0.6;
@@ -192,8 +188,9 @@ a:hover {
   padding: 3rem 0;
 }
 
+/* 表单只承担提交职责,不产生布局盒,避免 inline 盒的基线对齐顶偏按钮 */
 .inline {
-  display: inline;
+  display: contents;
 }
 
 /* ---------- 登录 / 初始化 ---------- */
