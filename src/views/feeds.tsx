@@ -59,7 +59,7 @@ export const FeedsPage: FC<{ feeds: FeedRow[]; msg?: string }> = ({ feeds, msg }
               <a class="btn" href={`/feeds/${f.id}`}>
                 编辑
               </a>
-              <form method="post" action={`/feeds/${f.id}/delete`} class="inline" data-confirm="确定删除该订阅源及其所有文章?">
+              <form method="post" action={`/feeds/${f.id}/delete`} class="inline" data-confirm="确认删除?">
                 <button class="btn danger" type="submit">
                   删除
                 </button>

@@ -137,6 +137,40 @@ a:hover {
   opacity: 0.55;
   cursor: default;
 }
+/* 两步确认的待确认态 */
+.btn.armed {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* 页内 toast(替代原生弹窗) */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: 2rem;
+  transform: translateX(-50%) translateY(1rem);
+  max-width: 90vw;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--text);
+  font-size: 0.88rem;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+  z-index: 100;
+}
+#toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+#toast.error {
+  border-left-color: var(--danger);
+  color: var(--danger);
+}
 
 .icon {
   background: none;
@@ -383,6 +417,15 @@ select:focus {
 }
 .list li.unread .title {
   font-weight: 600;
+}
+
+.list-actions {
+  margin: 0.6rem 0 0.2rem;
+}
+.list-actions .btn {
+  font-size: 0.8rem;
+  padding: 0.3rem 0.65rem;
+  color: var(--muted);
 }
 
 .more {

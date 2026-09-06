@@ -154,7 +154,9 @@ jobs
     └── views/                 # Hono JSX:layout / list / article / feeds / feed_edit / settings / login / setup
 ```
 
-前端无框架:服务端渲染页面,一个 `public/app.js`(原生 ES Module,约几百行)负责已读/星标点击、AI 按钮轮询、立即刷新;`style.css` 单文件,`prefers-color-scheme` 出暗色。
+前端无框架:服务端渲染页面,一个 `public/app.js`(原生 ES Module,约几百行)负责已读/收藏点击、AI 流式按钮、立即刷新;`style.css` 单文件,`prefers-color-scheme` 出暗色。
+
+**前端交互约束**:禁止使用原生 `alert` / `confirm` / `prompt` 弹窗——错误与结果提示一律用页内 toast(`app.js` 的 `toast()`,自动消失);破坏性操作(删除、全部标已读等)用**两步点击确认**:首次点击按钮进入红色待确认态并显示确认文案,再次点击才执行,超时或点击别处自动还原(`armButton()` 与表单的 `data-confirm` 两步提交)。
 
 ## 6. HTTP 接口
 

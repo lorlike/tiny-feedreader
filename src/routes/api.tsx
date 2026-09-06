@@ -18,6 +18,22 @@ async function unreadTotal(db: ReturnType<typeof createDb>): Promise<number> {
 
 export const apiRoutes = new Hono<App>().basePath("/api");
 
+/* ---------- 全部标为已读 ---------- */
+
+/** 批量标已读;可按源限定的作用域由请求体指定。不写 read_at:历史只记录真正打开过的文章 */
+apiRoutes.post("/articles/read-all", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { feedId?: unknown };
+  const feedId = typeof body.feedId === "number" && Number.isInteger(body.feedId) ? body.feedId : null;
+
+  const statement = feedId
+    ? c.env.DB.prepare("UPDATE articles SET is_read = 1 WHERE is_read = 0 AND feed_id = ?").bind(feedId)
+    : c.env.DB.prepare("UPDATE articles SET is_read = 1 WHERE is_read = 0");
+  const result = await statement.run();
+
+  const db = createDb(c.env);
+  return c.json({ ok: true, marked: result.meta.changes ?? 0, unreadTotal: await unreadTotal(db) });
+});
+
 /* ---------- 文章状态 ---------- */
 
 apiRoutes.post("/articles/:id/:action{read|unread|star|unstar}", async (c) => {

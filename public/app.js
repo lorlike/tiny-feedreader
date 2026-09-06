@@ -21,14 +21,73 @@ function setButton(btn, text, disabled) {
   btn.disabled = Boolean(disabled);
 }
 
-function alertError(e) {
-  alert(e.message || "操作失败");
+/* ---------- 页内 toast(禁止原生 alert/confirm/prompt) ---------- */
+
+let toastTimer = null;
+function toast(message, kind = "info") {
+  let el = document.getElementById("toast");
+  if (!el) {
+    el = document.createElement("div");
+    el.id = "toast";
+    document.body.appendChild(el);
+  }
+  el.textContent = message;
+  el.className = `show ${kind}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    el.className = "";
+  }, 4000);
 }
 
-/* 表单删除确认 */
+function alertError(e) {
+  toast(e.message || "操作失败", "error");
+}
+
+/* 两步确认:第一次点击进入待确认态(按钮变红显示确认文案),再次点击才执行 */
+function armButton(btn, armedText, onConfirm) {
+  if (btn.dataset.armed === "1") {
+    disarmButton(btn);
+    onConfirm();
+    return;
+  }
+  btn.dataset.armed = "1";
+  btn.dataset.origText = btn.textContent;
+  btn.textContent = armedText;
+  btn.classList.add("armed");
+  setTimeout(() => disarmButton(btn), 4000);
+}
+
+function disarmButton(btn) {
+  delete btn.dataset.armed;
+  if (btn.dataset.origText) btn.textContent = btn.dataset.origText;
+  btn.classList.remove("armed");
+}
+
+/* 表单两步确认(如删除订阅源):首次提交被拦截并武装按钮,再次点击才真正提交 */
 document.addEventListener("submit", (e) => {
   const form = e.target.closest("form[data-confirm]");
-  if (form && !confirm(form.dataset.confirm)) e.preventDefault();
+  if (!form) return;
+  if (form.dataset.armed === "1") {
+    delete form.dataset.armed;
+    return;
+  }
+  e.preventDefault();
+  form.dataset.armed = "1";
+  const btn = form.querySelector("button");
+  if (btn) {
+    btn.dataset.origText = btn.textContent;
+    btn.textContent = form.dataset.confirm;
+    btn.classList.add("armed");
+  }
+  setTimeout(() => {
+    if (form.isConnected && form.dataset.armed === "1") {
+      delete form.dataset.armed;
+      if (btn) {
+        btn.textContent = btn.dataset.origText;
+        btn.classList.remove("armed");
+      }
+    }
+  }, 4000);
 });
 
 /* ---------- 手动 AI:fetch 流式读取 SSE 并实时渲染 ---------- */
@@ -210,6 +269,18 @@ document.addEventListener("click", async (e) => {
         result.className = "hint error";
       }
       setButton(btn, "测试连接", false);
+    } else if (action === "read-all") {
+      const feedId = btn.dataset.feed || null;
+      armButton(btn, feedId ? "确认:此源全部标为已读?" : "确认:全部标为已读?", async () => {
+        setButton(btn, "处理中…", true);
+        const res = await fetch("/api/articles/read-all", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ feedId: feedId ? Number(feedId) : null }),
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        location.reload();
+      });
     } else if (action === "refresh") {
       await refreshAll(btn);
     } else if (action === "fetch-feed") {

@@ -60,6 +60,13 @@ export const ListPage: FC<{
         </div>
       </aside>
       <main class="main">
+        {filter !== "history" && filter !== "starred" && (
+          <div class="list-actions">
+            <button class="btn" type="button" data-action="read-all" data-feed={activeFeed ?? ""}>
+              {activeFeed ? "此源全部标为已读" : "全部标为已读"}
+            </button>
+          </div>
+        )}
         {q && (
           <p class="search-hint">
             搜索 “{q}”:{resultCount ?? 0} 条结果
