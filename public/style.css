@@ -312,12 +312,8 @@ select:focus {
 }
 
 .list .item-link {
-  flex: 1;
-  display: grid;
-  grid-template-columns: minmax(6rem, 10rem) 1fr auto;
-  align-items: baseline;
-  gap: 0.8rem;
-  padding: 0.65rem 0.2rem;
+  display: block;
+  padding: 0.6rem 0.2rem;
   color: var(--text);
   min-width: 0;
 }
@@ -326,17 +322,25 @@ select:focus {
   background: var(--accent-soft);
 }
 .list .item-link .feedname {
+  display: block;
   color: var(--muted);
   font-size: 0.8rem;
-}
-.list .item-link .title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  margin-bottom: 0.15rem;
+}
+.list .item-link .title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .list .item-link time {
+  display: block;
   color: var(--muted);
   font-size: 0.78rem;
+  margin-top: 0.15rem;
 }
 .list li.read .title {
   color: var(--muted);
@@ -578,26 +582,6 @@ select:focus {
   .views a,
   .feedlist a {
     padding: 0.25rem 0.55rem;
-  }
-  /* 列表项改为堆叠:源名 / 标题(最多两行) / 时间各自一行 */
-  .list .item-link {
-    display: block;
-    padding: 0.55rem 0.2rem;
-  }
-  .list .item-link .feedname {
-    display: block;
-    margin-bottom: 0.1rem;
-  }
-  .list .item-link .title {
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    white-space: normal;
-    overflow: hidden;
-  }
-  .list .item-link time {
-    display: block;
-    margin-top: 0.1rem;
   }
   .topbar {
     padding: 0.5rem 0.8rem;
