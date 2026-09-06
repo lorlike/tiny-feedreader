@@ -85,6 +85,10 @@ a:hover {
 .topbar nav button:hover {
   color: var(--text);
 }
+/* 退出按钮外层的 form 不参与布局,避免 inline 盒的基线对齐把按钮顶偏 */
+.topbar nav .inline {
+  display: contents;
+}
 .topbar nav button:disabled {
   color: var(--muted);
   opacity: 0.6;
