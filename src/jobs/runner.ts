@@ -4,7 +4,7 @@ import { createDb } from "../lib/db";
 import { unix, type Env } from "../types";
 import { handleAiArticle } from "./ai_article";
 import { handleExtractArticle } from "./extract_article";
-import { handleFetchFeed } from "./fetch_feed";
+import { handleFetchFeed, type PendingItem } from "./fetch_feed";
 
 const MAX_ATTEMPTS = 5;
 /** 领取后视为租约到期的时间;超时的 running 任务会被重新领取 */
@@ -79,11 +79,15 @@ export async function executeJobs(env: Env, limit: number): Promise<number> {
 async function runJob(env: Env, type: string, payload: Record<string, unknown>): Promise<void> {
   switch (type) {
     case "fetch_feed":
-      return handleFetchFeed(env, payload as unknown as { feedId: number; cursor?: number });
+      // fetch_feed 的续跑入队由 handler 自管(需携带暂存条目)
+      await handleFetchFeed(env, payload as unknown as { feedId: number; items?: PendingItem[] });
+      return;
     case "extract_article":
-      return handleExtractArticle(env, payload as unknown as { articleId: number });
+      await handleExtractArticle(env, payload as unknown as { articleId: number });
+      return;
     case "ai_article":
-      return handleAiArticle(env, payload as unknown as { articleId: number; task: "summary" | "translate" });
+      await handleAiArticle(env, payload as unknown as { articleId: number; task: "summary" | "translate" });
+      return;
     default:
       throw new Error(`未知任务类型:${type}`);
   }

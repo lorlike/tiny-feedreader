@@ -235,7 +235,7 @@ apiRoutes.post("/feeds/:id/fetch", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
   await enqueueJob(c.env, "fetch_feed", { feedId: id }, { key: `fetch_feed:${id}` });
-  await executeJobs(c.env, 2); // 内联跑两个 job,让"抓取"按钮有即时反馈
+  await executeJobs(c.env, 4); // 内联多消化几片,长源点几次即可全部入库
   return c.json({ ok: true });
 });
 
