@@ -9,6 +9,7 @@
   --accent: #ea580c;
   --accent-soft: #fff1e6;
   --danger: #dc2626;
+  --ok: #16a34a;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -21,6 +22,7 @@
     --accent: #fb923c;
     --accent-soft: #2d2016;
     --danger: #f87171;
+    --ok: #4ade80;
   }
 }
 
@@ -169,10 +171,20 @@ a:hover {
   color: var(--muted);
   font-size: 0.85rem;
 }
+.hint.ok {
+  color: var(--ok);
+}
 .hint.error,
 .error {
   color: var(--danger);
   font-size: 0.85rem;
+}
+
+.ai-test {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
 }
 .flash {
   margin: 0.8rem 1.2rem;

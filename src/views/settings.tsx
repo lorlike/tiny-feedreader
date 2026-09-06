@@ -38,6 +38,12 @@ export const SettingsPage: FC<{
             模型
             <input type="text" name="ai_model" value={aiModel} placeholder="deepseek-chat" />
           </label>
+          <div class="ai-test">
+            <button class="btn" type="button" data-action="test-ai">
+              测试连接
+            </button>
+            <span class="hint" id="ai-test-result" />
+          </div>
 
           <h2>数据保留</h2>
           <label>

@@ -139,6 +139,36 @@ document.addEventListener("click", async (e) => {
       const content = document.getElementById("article-content");
       const only = content.classList.toggle("translation-only");
       setButton(btn, only ? "双语对照" : "只看译文");
+    } else if (action === "test-ai") {
+      const form = btn.closest("form");
+      const result = document.getElementById("ai-test-result");
+      const payload = {
+        ai_base_url: form.querySelector('[name="ai_base_url"]').value.trim(),
+        ai_api_key: form.querySelector('[name="ai_api_key"]').value.trim(),
+        ai_model: form.querySelector('[name="ai_model"]').value.trim(),
+      };
+      setButton(btn, "测试中…", true);
+      result.textContent = "";
+      result.className = "hint";
+      try {
+        const res = await fetch("/api/settings/test-ai", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.ok) {
+          result.textContent = `✓ ${data.message}`;
+          result.className = "hint ok";
+        } else {
+          result.textContent = `✗ ${data.error || `HTTP ${res.status}`}`;
+          result.className = "hint error";
+        }
+      } catch (err) {
+        result.textContent = `✗ ${err.message || "网络错误"}`;
+        result.className = "hint error";
+      }
+      setButton(btn, "测试连接", false);
     } else if (action === "refresh") {
       await refreshAll(btn);
     } else if (action === "fetch-feed") {

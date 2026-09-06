@@ -2,6 +2,7 @@ import { desc, eq, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { articles, jobs } from "../../schema";
 import { createDb } from "../lib/db";
+import { chat } from "../lib/ai";
 import { aiConfig } from "../lib/settings";
 import type { App } from "../types";
 import { enqueueJob, enqueueDueFeeds, executeJobs } from "../jobs/runner";
@@ -116,6 +117,40 @@ apiRoutes.post("/refresh", async (c) => {
   await enqueueDueFeeds(c.env);
   const processed = await executeJobs(c.env, 3);
   return c.json({ ok: true, processed, unreadTotal: await unreadTotal(db) });
+});
+
+/* ---------- AI 连通性测试 ---------- */
+
+/** 用表单当前值发一条最小对话;Key 留空时回退到已保存的 Key */
+apiRoutes.post("/settings/test-ai", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const baseUrl = typeof body.ai_base_url === "string" ? body.ai_base_url.trim() : "";
+  const model = typeof body.ai_model === "string" ? body.ai_model.trim() : "";
+  let apiKey = typeof body.ai_api_key === "string" ? body.ai_api_key.trim() : "";
+
+  if (!apiKey) {
+    const db = createDb(c.env);
+    const saved = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
+    if (saved) apiKey = saved.apiKey;
+  }
+  if (!baseUrl || !model || !apiKey) {
+    return c.json({ error: "Base URL 和模型不能为空;API Key 未填时需已有保存的 Key" }, 400);
+  }
+
+  const started = Date.now();
+  try {
+    const reply = await chat(
+      { baseUrl, apiKey, model },
+      [
+        { role: "system", content: "You are a connectivity test." },
+        { role: "user", content: "请只回复两个字:正常" },
+      ],
+      30_000,
+    );
+    return c.json({ ok: true, message: `连接成功 · ${model} · ${Date.now() - started}ms · 回复:${reply.slice(0, 40)}` });
+  } catch (e) {
+    return c.json({ error: String(e instanceof Error ? e.message : e).slice(0, 300) }, 400);
+  }
 });
 
 /* ---------- 单源立即抓取 ---------- */
