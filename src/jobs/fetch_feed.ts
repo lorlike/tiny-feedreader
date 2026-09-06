@@ -12,7 +12,7 @@ import { enqueueAiJobs } from "./enqueue";
 import { enqueueJob } from "./runner";
 
 /** 单次最多处理的新/变更条数,防止单 job CPU 超限;剩余条目暂存进续跑任务 */
-const CHUNK = 8;
+const CHUNK = 5;
 /** 正文短于该字数视为源只给摘要,值得全文提取 */
 const TRUNCATED_THRESHOLD = 500;
 /** 抓取失败后源级别的重试间隔(配合 job 自身退避,避免坏源被反复入队) */

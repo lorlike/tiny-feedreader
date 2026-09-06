@@ -203,7 +203,7 @@ jobs
 4. 对每篇新文章:
    - `feed.fetch_full_content=1` 且内容文本 < 500 字符(疑似截断)→ 入队 `extract_article`
    - `feed.auto_summarize=1` → 入队 `ai_article{task:"summary"}`;`auto_translate=1` 且语言非中文 → 入队 `ai_article{task:"translate"}`
-5. **分片续跑**:单次最多处理 8 条(防 CPU 超限)。剩余条目**整体序列化进续跑任务的 payload**(直接 INSERT 绕过去重),续跑直接使用暂存条目、不再访问网络——绝不能靠重新抓源续跑:源对未变化的文件会返回 304,剩余条目将永远无法入库。全部处理完后才推进 `next_fetch_at`。
+5. **分片续跑**:单次最多处理 5 条(防 CPU 超限)。剩余条目**整体序列化进续跑任务的 payload**(直接 INSERT 绕过去重),续跑直接使用暂存条目、不再访问网络——绝不能靠重新抓源续跑:源对未变化的文件会返回 304,剩余条目将永远无法入库。全部处理完后才推进 `next_fetch_at`。
 6. 成功后更新源:`last_fetch_at=now`、保存 etag/last_modified、清零错误。
 
 ### 7.3 全文提取(extract_article)
