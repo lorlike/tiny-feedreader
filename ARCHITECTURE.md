@@ -30,14 +30,15 @@
 | 层 | 选择 | 理由 |
 |---|---|---|
 | 运行时 | Cloudflare Workers(模块语法) | 需求确定;D1/Cron 免费额度一站式 |
-| Web 框架 | Hono + Hono JSX(SSR) | 原生跑在 Workers,wrangler 直接打包 TS/JSX,无独立构建链 |
+| 后端框架 | Hono(纯 JSON API,无 SSR) | SPA 架构,Worker 只出 /api/* 与静态资源 |
+| 前端 | Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui 风格组件 | 组件生态与可维护性;纯 SPA 避免 Workers SSR CPU 压力 |
 | 数据库 | D1 + Drizzle ORM | 免费额度足够;Drizzle 提供类型安全与迁移,便于将来换库 |
-| 包管理 | pnpm | 用户指定 |
-| Feed 解析 | fast-xml-parser | 纯 JS、Workers 兼容、CPU 开销低;RSS 2.0 / Atom / RSS 1.0(RDF)自行归一化 |
+| 包管理 | pnpm(单包,前端依赖同根) | 用户指定 |
+| Feed 解析 | fast-xml-parser | 纯 JS、Workers 兼容、CPU 开销低;RSS 2.0 / Atom / RSS 1.0 自行归一化 |
 | 全文提取 | @mozilla/readability + linkedom | Readability 标准实现;linkedom 提供轻量 DOM |
 | AI | 直接 fetch OpenAI 兼容 `/v1/chat/completions` | 无 SDK 依赖,任何兼容供应商可用 |
 | 认证 | PBKDF2(Web Crypto)+ HMAC 签名 cookie | Workers 原生 API,无原生依赖 |
-| 静态资源 | Workers Static Assets(`public/`) | 免费,不占 Worker 体积 |
+| 静态资源 | Workers Static Assets(`frontend/dist`,SPA 回退) | Vite 构建产物;未命中路径返回 index.html |
 
 ## 3. 运行时约束与总体策略
 
@@ -121,11 +122,16 @@ jobs
 ## 5. 组件划分
 
 ```
-├── wrangler.toml              # D1 绑定、cron 触发器、assets
+├── wrangler.toml              # D1 绑定、cron 触发器、assets(SPA 回退)
 ├── drizzle.config.ts
-├── package.json               # pnpm
+├── package.json               # pnpm 单包:Worker 依赖 + 前端依赖同根
 ├── migrations/                # D1 SQL 迁移
-├── public/                    # 静态资源(app.js、style.css)
+├── frontend/                  # Vite + React SPA(构建产物 frontend/dist)
+│   ├── index.html / vite.config.ts / components.json
+│   └── src/
+│       ├── pages/             # 列表 / 文章 / 订阅源 / 设置 / 认证
+│       ├── components/        # ui/(shadcn 风格)+ toaster + 两步确认按钮
+│       └── lib/               # api.ts(端点封装)/ sse.ts / types.ts
 ├── schema.ts                  # Drizzle 表定义
 └── src/
     ├── index.ts               # 入口:export default { fetch, scheduled }
@@ -154,7 +160,7 @@ jobs
     └── views/                 # Hono JSX:layout / list / article / feeds / feed_edit / settings / login / setup
 ```
 
-前端无框架:服务端渲染页面,一个 `public/app.js`(原生 ES Module,约几百行)负责已读/收藏点击、AI 流式按钮、立即刷新;`style.css` 单文件,`prefers-color-scheme` 出暗色。
+前端为 **Vite + React SPA**(`frontend/`):React 19 + React Router 7 + TanStack Query 5 + Tailwind v4,组件按 shadcn/ui 约定手写在 `src/components/ui/`(Button/Input/Card/Badge/Switch 等,zinc 主题、跟随系统暗色)。页面:文章列表(侧栏筛选 + 搜索 + 分页)、文章页(SSE 流式 AI + 双语切换)、订阅源管理、设置。交互约束见下方前端交互约束段落。
 
 **前端交互约束**:禁止使用原生 `alert` / `confirm` / `prompt` 弹窗——错误与结果提示一律用页内 toast(`app.js` 的 `toast()`,自动消失);破坏性操作(删除、全部标已读等)用**两步点击确认**:首次点击按钮进入红色待确认态并显示确认文案,再次点击才执行,超时或点击别处自动还原(`armButton()` 与表单的 `data-confirm` 两步提交)。
 

@@ -2,6 +2,8 @@ import type { Settings } from "../schema";
 
 export type Env = {
   DB: D1Database;
+  /** 静态资源(前端 SPA 构建产物) */
+  ASSETS: Fetcher;
   /** 32 字节随机串;配置后 AI API Key 以 AES-GCM 加密存库 */
   ENCRYPTION_KEY?: string;
 };

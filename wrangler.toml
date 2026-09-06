@@ -2,9 +2,12 @@ name = "tiny-feedreader"
 main = "src/index.ts"
 compatibility_date = "2026-08-01"
 
-# 静态资源:public/ 下文件直接命中,其余请求进 Worker
+# 静态资源:前端 SPA 构建产物(frontend/ 由 Vite 构建到 frontend/dist)
+# 命中文件直出;未命中的路径(如 /article/3)按 SPA 回退返回 index.html
 [assets]
-directory = "./public"
+directory = "./frontend/dist"
+binding = "ASSETS"
+not_found_handling = "single-page-application"
 
 [[d1_databases]]
 binding = "DB"

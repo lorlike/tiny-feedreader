@@ -19,6 +19,7 @@
 ```bash
 pnpm install
 pnpm db:migrate:local     # 初始化本地 D1(首次)
+pnpm build:web            # 构建前端(或 pnpm dev:web 启动 Vite 热更新,API 代理到 8787)
 pnpm dev                  # http://localhost:8787 → /setup 设置密码
 ```
 
@@ -72,4 +73,4 @@ migrations/         # D1 迁移(drizzle-kit 生成)
 
 ## 技术栈
 
-Hono · Drizzle ORM · Cloudflare D1 · fast-xml-parser · @mozilla/readability + linkedom · pnpm。无前端框架,无独立构建链。
+Hono · Drizzle ORM · Cloudflare D1 · fast-xml-parser · @mozilla/readability + linkedom · Vite + React + Tailwind + shadcn 风格组件 · pnpm。
