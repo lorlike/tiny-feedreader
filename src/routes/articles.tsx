@@ -1,10 +1,11 @@
-import { and, asc, desc, eq, gt, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, lt, or, sql } from "drizzle-orm";
 import { Hono } from "hono";
 import { articles, feeds } from "../../schema";
 import { contentBlocks } from "../lib/ai";
 import { createDb } from "../lib/db";
 import { aiConfig } from "../lib/settings";
 import type { App } from "../types";
+import { unix } from "../types";
 import { ArticlePage } from "../views/article";
 import { ListPage } from "../views/list";
 
@@ -30,13 +31,19 @@ articleRoutes.get("/", async (c) => {
   const unreadByFeed = new Map(unreadRows.map((r) => [r.feedId, Number(r.count)]));
   const unreadTotal = unreadRows.reduce((sum, r) => sum + Number(r.count), 0);
 
-  // 文章列表:
+  // 文章列表三种模式:
+  //  - history:浏览历史,按已读时刻倒序(忽略 feed 参数)
   //  - 按源查看:按源内条目顺序(HN best 等排名型源)→ id 升序,游标向后翻
   //  - 全局视图:按发布时间倒序,游标 (publishedAt, id) 向前翻
   const conds = [];
+  let mode: "history" | "feed" | "global" = "global";
   if (filter === "unread") conds.push(eq(articles.isRead, false));
   else if (filter === "starred") conds.push(eq(articles.isStarred, true));
-  if (feedId) conds.push(eq(articles.feedId, feedId));
+  else if (filter === "history") mode = "history";
+  if (feedId && mode !== "history") {
+    conds.push(eq(articles.feedId, feedId));
+    mode = "feed";
+  }
 
   // 全文搜索:标题 + 正文 LIKE(个人量级足够;%/_ 转义防止通配符注入)
   const q = (c.req.query("q") ?? "").trim();
@@ -62,6 +69,7 @@ articleRoutes.get("/", async (c) => {
       id: articles.id,
       title: articles.title,
       publishedAt: articles.publishedAt,
+      readAt: articles.readAt,
       isRead: articles.isRead,
       isStarred: articles.isStarred,
       feedTitle: feedTitleSql,
@@ -69,7 +77,25 @@ articleRoutes.get("/", async (c) => {
     .from(articles)
     .innerJoin(feeds, eq(articles.feedId, feeds.id));
 
-  if (feedId) {
+  if (mode === "history") {
+    conds.push(eq(articles.isRead, true), isNotNull(articles.readAt));
+    const cursorParam = c.req.query("cursor");
+    if (cursorParam) {
+      const [cr, ci] = cursorParam.split(",").map(Number);
+      if (Number.isInteger(cr) && Number.isInteger(ci)) {
+        conds.push(or(lt(articles.readAt, cr), and(eq(articles.readAt, cr), lt(articles.id, ci))));
+      }
+    }
+    rows = await baseQuery
+      .where(and(...conds))
+      .orderBy(desc(articles.readAt), desc(articles.id))
+      .limit(PAGE_SIZE + 1);
+    const hasMore = rows.length > PAGE_SIZE;
+    const last = rows[PAGE_SIZE - 1];
+    if (hasMore && last) {
+      moreHref = `/?filter=history${qSuffix}&cursor=${last.readAt},${last.id}`;
+    }
+  } else if (mode === "feed") {
     const cursor = Number(c.req.query("cursor"));
     if (Number.isInteger(cursor) && cursor > 0) conds.push(gt(articles.id, cursor));
     rows = await baseQuery
@@ -130,9 +156,11 @@ articleRoutes.get("/article/:id", async (c) => {
   if (!row) return c.text("未找到", 404);
   const { article, feedId, feedTitle } = row;
 
-  if (!article.isRead) {
-    await db.update(articles).set({ isRead: true }).where(eq(articles.id, id));
+  if (!article.isRead || article.readAt === null) {
+    // 首次阅读,或存量已读文章补打阅读时间
+    await db.update(articles).set({ isRead: true, readAt: unix() }).where(eq(articles.id, id));
     article.isRead = true;
+    article.readAt = unix();
   }
 
   const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);

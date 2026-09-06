@@ -96,6 +96,7 @@ articles
   translated_blocks TEXT              -- JSON:与正文块对齐的段落译文数组
   ai_translation_state TEXT = 'none'
   is_read INTEGER = 0 / is_starred INTEGER = 0
+  read_at INTEGER               -- 标已读时刻(浏览历史视图排序依据,标未读清空;清理规则不变)
   UNIQUE(feed_id, guid)
   INDEX(feed_id, published_at DESC)   -- 按源浏览
   INDEX(is_read) / INDEX(is_starred)  -- 视图过滤
@@ -161,7 +162,7 @@ jobs
 |---|---|---|
 | GET/POST | `/setup` | 首次访问(未设密码)强制进入;设置密码后永久关闭 |
 | GET/POST | `/login`、POST `/logout` | 密码登录 / 退出 |
-| GET | `/` | 文章列表,`?filter=unread\|all\|starred&feed=<id>&q=<关键词>&cursor=<id>` 游标分页;q 为标题+正文 LIKE 搜索 |
+| GET | `/` | 文章列表,`?filter=unread\|all\|starred\|history&feed=<id>&q=<关键词>&cursor=<id>` 游标分页;q 为标题+正文 LIKE 搜索;history 按已读时刻倒序 |
 | GET | `/article/:id` | 文章页;打开即标已读 |
 | POST | `/api/articles/:id/read\|unread\|star\|unstar` | JSON,返回更新后的状态 |
 | POST | `/api/articles/:id/summarize\|translate` | 入队 AI job,返回 202;状态见下 |

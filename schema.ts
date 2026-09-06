@@ -59,6 +59,8 @@ export const articles = sqliteTable(
     translatedBlocks: text("translated_blocks"),
     aiTranslationState: text("ai_translation_state").notNull().default("none"),
     isRead: integer("is_read", { mode: "boolean" }).notNull().default(false),
+    /** 标为已读的时刻;浏览历史视图按它倒序,标未读时清空 */
+    readAt: integer("read_at"),
     isStarred: integer("is_starred", { mode: "boolean" }).notNull().default(false),
   },
   (t) => [

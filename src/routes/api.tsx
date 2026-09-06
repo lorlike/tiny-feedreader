@@ -6,6 +6,7 @@ import { chat, chatStream, chunkBlocks, htmlToText, splitBlocks, summaryMessages
 import { createDb } from "../lib/db";
 import { aiConfig } from "../lib/settings";
 import type { App } from "../types";
+import { unix } from "../types";
 import { enqueueJob, enqueueDueFeeds, executeJobs } from "../jobs/runner";
 
 type Action = "read" | "unread" | "star" | "unstar";
@@ -27,9 +28,9 @@ apiRoutes.post("/articles/:id/:action{read|unread|star|unstar}", async (c) => {
   const db = createDb(c.env);
   const patch =
     action === "read"
-      ? { isRead: true }
+      ? { isRead: true, readAt: unix() }
       : action === "unread"
-        ? { isRead: false }
+        ? { isRead: false, readAt: null }
         : action === "star"
           ? { isStarred: true }
           : { isStarred: false };

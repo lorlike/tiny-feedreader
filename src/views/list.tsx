@@ -7,6 +7,7 @@ export type ListItem = {
   title: string;
   feedTitle: string;
   publishedAt: number;
+  readAt: number | null;
   isRead: boolean;
   isStarred: boolean;
 };
@@ -15,6 +16,7 @@ const FILTERS: { key: string; label: string }[] = [
   { key: "unread", label: "未读" },
   { key: "all", label: "全部" },
   { key: "starred", label: "收藏" },
+  { key: "history", label: "历史" },
 ];
 
 export const ListPage: FC<{
@@ -27,7 +29,9 @@ export const ListPage: FC<{
   moreHref: string | null;
   unreadTotal: number;
   msg?: string;
-}> = ({ filter, activeFeed, q, resultCount, feeds, items, moreHref, unreadTotal, msg }) => (
+}> = ({ filter, activeFeed, q, resultCount, feeds, items, moreHref, unreadTotal, msg }) => {
+  const historyMode = filter === "history";
+  return (
   <Layout title="文章">
     <Nav />
     <Flash msg={msg} />
@@ -77,7 +81,7 @@ export const ListPage: FC<{
               <a class="item-link" href={`/article/${a.id}`}>
                 <span class="feedname">{a.feedTitle}</span>
                 <span class="title">{a.title}</span>
-                <time>{fmtDate(a.publishedAt)}</time>
+                <time>{fmtDate(historyMode ? (a.readAt ?? a.publishedAt) : a.publishedAt)}</time>
               </a>
               <button class="icon" type="button" data-action="toggle-read" data-read={a.isRead ? "1" : "0"} aria-label="已读">
                 {a.isRead ? "○" : "●"}
@@ -85,7 +89,9 @@ export const ListPage: FC<{
             </li>
           ))}
         </ul>
-        {items.length === 0 && <p class="empty">这里空空如也。</p>}
+        {items.length === 0 && (
+          <p class="empty">{historyMode ? "还没有浏览记录。" : "这里空空如也。"}</p>
+        )}
         {moreHref && (
           <a class="more" href={moreHref}>
             更多文章 →
@@ -94,4 +100,5 @@ export const ListPage: FC<{
       </main>
     </div>
   </Layout>
-);
+  );
+};
