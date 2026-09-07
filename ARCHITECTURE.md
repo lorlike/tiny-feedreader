@@ -8,8 +8,9 @@
 
 ```
 浏览器 ──HTTPS──▶ Cloudflare Worker
-                   ├─ Hono 应用(SSR + 原生 JS):登录 / 列表 / 文章 / 源管理 / 设置
-                   ├─ POST /api/*:已读、星标、AI、手动刷新(JSON)
+                   ├─ 静态资源(Workers Assets):frontend/dist 的 React SPA
+                   │   └─ 未命中路径按 SPA 回退返回 index.html
+                   ├─ /api/*(Hono 纯 JSON):会话认证、文章、订阅源、设置、AI
                    └─ scheduled(Cron):
                         ├─ * * * * *   调度 tick:入队到期任务,领取并执行 ≤5 个 job
                         └─ 30 3 * * *  数据清理:删除已读且超期文章
@@ -106,7 +107,8 @@ articles
 jobs
   id INTEGER PK
   type TEXT                     -- fetch_feed / extract_article / ai_article
-  payload TEXT                  -- JSON:{"feedId"} / {"articleId"} / {"articleId","task":"summary"|"translate"}
+  key TEXT                      -- 去重键:fetch_feed:<id> / extract:<id> / ai:<id>:<task>
+  payload TEXT                  -- JSON:{"feedId"} / {"articleId"} / {"articleId","task"} / {"feedId","items":[暂存条目]}
   run_at INTEGER                -- 到期时间(重试退避写这里)
   attempts INTEGER = 0
   status TEXT = 'pending'       -- pending/running/done/error
@@ -126,38 +128,31 @@ jobs
 ├── drizzle.config.ts
 ├── package.json               # pnpm 单包:Worker 依赖 + 前端依赖同根
 ├── migrations/                # D1 SQL 迁移
-├── frontend/                  # Vite + React SPA(构建产物 frontend/dist)
-│   ├── index.html / vite.config.ts / components.json
-│   └── src/
-│       ├── pages/             # 列表 / 文章 / 订阅源 / 设置 / 认证
-│       ├── components/        # ui/(shadcn 风格)+ toaster + 两步确认按钮
-│       └── lib/               # api.ts(端点封装)/ sse.ts / types.ts
+├── wrangler.toml              # D1 绑定、cron 触发器、assets(SPA 回退)
+├── drizzle.config.ts
+├── package.json               # pnpm 单包:Worker 依赖 + 前端依赖同根
+├── migrations/                # D1 SQL 迁移(drizzle-kit 生成)
 ├── schema.ts                  # Drizzle 表定义
-└── src/
+├── frontend/                  # Vite + React SPA(构建产物 frontend/dist)
+│   ├── index.html             # 含防主题闪烁的内联脚本
+│   ├── vite.config.ts         # dev 时 /api 代理到 wrangler(8787)
+│   └── src/
+│       ├── main.tsx           # QueryClient + SessionProvider + Router 装配
+│       ├── App.tsx            # 会话门卫:未初始化→setup,未登录→login
+│       ├── pages/             # list / article / feeds / settings / auth
+│       ├── components/
+│       │   ├── ui/            # shadcn 风格基础组件(button/input/card/dialog/switch…)
+│       │   ├── layout.tsx     # 顶栏(导航 + 主题切换 + 退出)
+│       │   ├── confirm-dialog.tsx  # 破坏性操作二次确认
+│       │   └── toaster.tsx    # 页内 toast
+│       └── lib/               # api.ts(端点封装)/ session.tsx(会话门卫)/ sse.ts / theme.ts
+└── src/                       # Worker(纯 JSON API)
     ├── index.ts               # 入口:export default { fetch, scheduled }
-    ├── app.ts                 # Hono 实例、中间件(认证)、路由挂载
+    ├── app.tsx                # Hono 实例、中间件、/api 挂载、静态资源回退
     ├── cron.ts                # scheduled:调度 tick 与每日清理
-    ├── jobs/
-    │   ├── runner.ts          # 领取 / 执行 / 退避重试
-    │   ├── fetch_feed.ts
-    │   ├── extract_article.ts
-    │   └── ai_article.ts
-    ├── lib/
-    │   ├── db.ts              # Drizzle 客户端
-    │   ├── auth.ts            # PBKDF2、会话 cookie、Origin 校验、登录限速
-    │   ├── feedparse.ts       # RSS/Atom/RDF 归一化 + 相对链接补全
-    │   ├── sanitize.ts        # HTML 白名单消毒
-    │   ├── readability.ts     # 全文提取
-    │   ├── ai.ts              # OpenAI 兼容调用、摘要与分段翻译
-    │   ├── lang.ts            # CJK 占比粗检
-    │   └── crypto.ts          # AES-GCM 加解密
-    ├── routes/
-    │   ├── auth.ts            # /setup /login /logout
-    │   ├── articles.ts        # 列表、文章页、已读/星标
-    │   ├── feeds.ts           # 源管理(含批量粘贴添加)
-    │   ├── settings.ts        # AI 配置、保留天数、改密码
-    │   └── api.ts             # JSON:AI 轮询、立即刷新
-    └── views/                 # Hono JSX:layout / list / article / feeds / feed_edit / settings / login / setup
+    ├── jobs/                  # runner + fetch_feed / extract_article / ai_article
+    ├── lib/                   # db / auth / feedparse / sanitize / readability / ai / lang / crypto / http / settings
+    └── routes/api.tsx         # 全部 JSON 端点
 ```
 
 前端为 **Vite + React SPA**(`frontend/`):React 19 + React Router 7 + TanStack Query 5 + Tailwind v4,组件按 shadcn/ui 约定手写在 `src/components/ui/`(Button/Input/Card/Badge/Switch 等,zinc 主题、跟随系统暗色)。页面:文章列表(侧栏筛选 + 搜索 + 分页)、文章页(SSE 流式 AI + 双语切换)、订阅源管理、设置。交互约束见下方前端交互约束段落。
@@ -166,22 +161,29 @@ jobs
 
 ## 6. HTTP 接口
 
+所有业务端点都在 `/api/*` 下,收发 JSON;未登录返回 401 `{error}`,POST 校验 `Origin` 头(配合 SameSite=Lax cookie 防 CSRF)。其余路径走静态资源(SPA 回退)。
+
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET/POST | `/setup` | 首次访问(未设密码)强制进入;设置密码后永久关闭 |
-| GET/POST | `/login`、POST `/logout` | 密码登录 / 退出 |
-| GET | `/` | 文章列表,`?filter=unread\|all\|starred\|history&feed=<id>&q=<关键词>&cursor=<id>` 游标分页;q 为标题+正文 LIKE 搜索;history 按已读时刻倒序 |
-| GET | `/article/:id` | 文章页;打开即标已读 |
-| POST | `/api/articles/:id/read\|unread\|star\|unstar` | JSON,返回更新后的状态 |
-| POST | `/api/articles/:id/summarize\|translate` | 入队 AI job,返回 202;状态见下 |
-| GET | `/api/articles/:id` | 轮询 AI 状态与结果(前端每 2s) |
-| GET/POST | `/feeds` | 源列表;添加(文本框支持多行 URL 批量) |
-| GET/POST | `/feeds/:id` | 编辑(抓取间隔、三个开关、删除) |
-| POST | `/api/refresh` | 立即刷新:全部源 `next_fetch_at=now` 并入队 + 内联执行一次 tick |
-| GET/POST | `/settings` | AI 三项配置、保留天数、修改密码 |
-| GET | `/app.js`、`/style.css` | Workers Static Assets(`public/`) |
-
-所有 POST 校验 `Origin` 头与会话;未登录一律 302 → `/login`。
+| GET | `/api/session` | 公开。`{initialized, authenticated}`,前端据此决定渲染 setup/login/应用 |
+| POST | `/api/setup` | 初始化:`{password}` 设置管理员密码;完成后该路由永久 409 |
+| POST | `/api/login` / `/api/logout` | 密码登录(失败 10 次锁 5 分钟)/ 退出(清 cookie) |
+| GET | `/api/articles` | 文章列表:`?filter=unread\|all\|starred\|history&feed=<id>&q=<关键词>&cursor=<id>`;返回 `{items, nextCursor, resultCount, unreadTotal, feeds}`;history 按已读时刻倒序,按源查看按源内顺序(id 升序) |
+| GET | `/api/articles/:id` | 文章详情:正文块 + 双语译文 + AI 状态;**打开即标已读** |
+| POST | `/api/articles/:id/read\|unread\|star\|unstar` | 单篇状态切换(JSON) |
+| POST | `/api/articles/read-all` | 全部标为已读,`{feedId?}` 限定作用域;不写 read_at(不进浏览历史) |
+| POST | `/api/articles/:id/summarize\|translate` | 手动 AI:入队任务 + waitUntil 立即执行,202 |
+| POST | `/api/articles/:id/summarize\|translate/stream` | 手动 AI 流式(SSE):增量转发模型输出,结果照常落库 |
+| GET | `/api/feeds` | 订阅源列表(含未读数、错误信息) |
+| POST | `/api/feeds` | 批量添加:`{urls:"每行一条"}` |
+| PATCH/DELETE | `/api/feeds/:id` | 更新(名称/间隔/三个开关)/ 删除(级联删文章) |
+| POST | `/api/feeds/:id/fetch` | 单源立即抓取:入队 + 内联执行 4 个 job |
+| POST | `/api/refresh` | 立即刷新全部源:置到期 + 入队 + 内联执行 3 个 job |
+| GET | `/api/unread` | 未读总数与按源分布(刷新时的轮询端点) |
+| GET/PUT | `/api/settings` | 读取/保存 AI 配置与保留天数 |
+| POST | `/api/settings/password` | 修改密码(轮换 session_secret,全端下线) |
+| POST | `/api/settings/test-ai` | AI 连通性测试(用表单当前值,Key 留空用已保存 Key) |
+| GET | `/healthz` | 存活检查 + jobs 积压数 |
 
 ## 7. 关键流程
 
@@ -264,13 +266,15 @@ WHERE is_starred = 0 AND is_read = 1
 
 单条索引扫描,星标永久保留(与需求一致)。删除源时文章随 `ON DELETE CASCADE` 清除,相关 pending job 一并入队清理(执行时发现文章不存在即标记 done)。
 
-### 7.7 认证与会话
+### 7.7 认证与会话(SPA)
 
-- **初始化**:`settings.password_hash` 为空时,任何路由 302 → `/setup`;设置密码后该路由永久 404( workers.dev 地址随机,窗口期风险可忽略)。
+- **初始化**:前端引导先查公开端点 `GET /api/session`,`initialized=false` 时渲染 `/setup` 页面;`POST /api/setup` 设置密码后该端点永久 409。
 - **密码**:PBKDF2-SHA256,100k 轮,随机 16B 盐,Web Crypto 实现。
-- **会话**:cookie `session = base64url(expiry + "." + HMAC-SHA256(session_secret, expiry))`,HttpOnly + Secure + SameSite=Lax,30 天。无状态免查库;改密码时轮换 `session_secret` 即可全端下线。
+- **会话**:无状态 cookie `session = base64url(expiry + "." + HMAC-SHA256(session_secret, expiry))`,HttpOnly + SameSite=Lax,30 天;**Secure 按请求协议自动加**(HTTPS 时带,HTTP 时不带——否则 http 访问的浏览器会拒收 cookie 导致"登录成功却不生效",手机端常见)。改密码时轮换 `session_secret` 即全端下线。
+- **前端门卫**:`SessionProvider`(`lib/session.tsx`)显式持有会话状态,登录/登出/初始化后调用 `reload()` 切换界面——不依赖查询缓存失效机制(曾因此出现"退出后回不到登录页"的 bug)。
 - **登录限速**:连续失败 10 次锁 5 分钟(计数存 settings,防爆破)。
 - **CSRF**:SameSite=Lax + 所有 POST 校验 `Origin` 头同源,不引入额外 token。
+- **主题**:浅色/深色/跟随系统三态切换(顶栏按钮),存 localStorage;`index.html` 内联脚本在首屏渲染前挂载 `dark` 类防闪烁。
 
 ## 8. 安全设计
 
@@ -304,7 +308,9 @@ database_id = "<创建后填入>"
 crons = ["* * * * *", "30 3 * * *"]
 
 [assets]
-directory = "./public"
+directory = "./frontend/dist"          # Vite 构建产物
+binding = "ASSETS"
+not_found_handling = "single-page-application"
 ```
 
 可选 secret:`ENCRYPTION_KEY`(32B 随机串,启用 AI Key 加密)。
@@ -315,12 +321,21 @@ directory = "./public"
 pnpm install
 pnpm exec wrangler d1 create tiny-feedreader      # 回填 database_id
 pnpm exec drizzle-kit generate                    # 生成 migrations/
-pnpm exec wrangler d1 migrations apply DB --remote
-pnpm exec wrangler deploy
-# 打开 https://<name>.<account>.workers.dev → /setup 设置密码 → /settings 配 AI
+pnpm db:migrate:remote                            # 有新迁移时先迁移
+pnpm deploy                                       # 自动构建前端 + 部署 Worker
+# 打开站点 → /setup 设置密码 → /settings 配 AI
 ```
 
-本地开发:`pnpm exec wrangler dev`(miniflare 本地 D1,`--local` 迁移),首次访问 `/setup` 初始化。可选 GitHub Actions + `wrangler-action` 在 push 到 main 时自动部署。
+本地开发(两个终端,或先 `pnpm build:web` 再只跑 wrangler):
+
+```bash
+pnpm dev        # 终端 1:wrangler dev(8787,本地 D1)
+pnpm dev:web    # 终端 2:Vite 热更新(5173,/api 代理到 8787)
+```
+
+**本地 dev 两个已知差异**:① cron 不会自动触发——手动 AI/抓取能跑(端点会 waitUntil 内联执行),但队列积压需要再点一次"刷新/抓取"来消化;② 若用非 localhost 地址手机访问,注意 http 下 cookie 不带 Secure 属正常。
+
+可选 GitHub Actions + `wrangler-action` 在 push 到 main 时自动部署(记得先跑 `pnpm build:web`)。
 
 ### 已知限制:同账号 workers.dev 互访
 
@@ -328,10 +343,10 @@ Worker 之间通过公网 URL 互相抓取时,如果双方都在**同一账号�
 
 ## 11. 测试策略
 
-- **单测**(vitest + `@cloudflare/vitest-pool-workers`):feedparse 归一化(RSS/Atom/RDF 样本)、sanitize 白名单、auth 的 PBKDF2/HMAC、lang 检测、AI 分块对齐的 JSON 解析容错。
+- **单测**(vitest,Node 环境):feedparse 归一化(RSS/Atom/RDF 样本)、sanitize 白名单、auth 的 PBKDF2/HMAC、lang 检测、AI 分块对齐的 JSON 解析容错。
 - **本地集成**:`wrangler dev` + 本地 D1,用固定 fixture feed 走完 tick → 抓取 → 提取 → AI(mock LLM 端点,用本地 worker 模拟 OpenAI 接口)全链路。
 - 手动验收清单对照 REQUIREMENTS.md 逐条过。
 
 ## 12. 未来扩展(本文档仅登记,不设计)
 
-OPML 导入导出、键盘快捷键、ETag 之外的字节级去重、AI 多模型按源指定、FTS5 全文搜索(内容量级增长后替换 LIKE)、Vercel 适配层(替换 jobs 轮询为平台队列)。
+OPML 导入导出、键盘快捷键、字节级去重、AI 多模型按源指定、FTS5 全文搜索(内容量级增长后替换 LIKE)、手动 AI 的 SSE 断流续传、Vercel 适配层。

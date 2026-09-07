@@ -10,8 +10,10 @@
 - RSS 2.0 / Atom / RSS 1.0 订阅,Cron 定时抓取 + 手动"立即刷新"
 - 每源可独立开关:全文提取(Readability)、AI 自动摘要、AI 自动翻译
 - AI 走任意 OpenAI 兼容接口(DeepSeek / OpenAI / Kimi / OpenRouter / 本地 Ollama…)
-- 翻译为段落级双语对照,可一键切换"只看译文"
+- 翻译为段落级双语对照,可一键切换"只看译文";手动操作走 SSE 流式实时渲染
 - 未读/已读、收藏(清理时永久保留)、浏览历史、按源浏览
+- 全文搜索(标题 + 正文,支持中文)、全部标为已读
+- 浅色/深色/跟随系统主题切换
 - 单用户密码登录;已读文章按可配置天数自动清理
 
 ## 快速开始(本地开发)
@@ -59,17 +61,19 @@ pnpm exec wrangler secret put ENCRYPTION_KEY   # 输入任意 32 字节随机串
 ## 目录结构
 
 ```
-src/
-├── index.ts        # Worker 入口:fetch + scheduled
-├── app.tsx         # Hono 应用、中间件(初始化/CSRF/会话)
+src/                # Worker:Hono JSON API + 定时任务
+├── index.ts        # 入口:fetch + scheduled
+├── app.tsx         # 中间件(初始化/CSRF/会话)+ /api 挂载 + SPA 回退
 ├── cron.ts         # 调度 tick 与每日清理
 ├── jobs/           # 任务队列:抓取 / 全文提取 / AI
 ├── lib/            # feed 解析、消毒、认证、AI 客户端等
-├── routes/         # 页面与 JSON 接口
-└── views/          # Hono JSX 服务端渲染
-public/             # 静态资源(app.js / style.css)
+└── routes/api.tsx  # 全部 JSON 端点
+frontend/           # Vite + React + Tailwind + shadcn 风格 SPA
+└── src/            # pages / components(ui)/ lib(api/sse/session/theme)
 migrations/         # D1 迁移(drizzle-kit 生成)
 ```
+
+后续开发的入口说明见 [CLAUDE.md](./CLAUDE.md)。
 
 ## 技术栈
 

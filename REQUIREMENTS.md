@@ -50,10 +50,11 @@
 
 以上均为后续可选迭代项。
 
-## 5. 实现选型(默认,可调整)
+## 5. 实现选型
 
-- **包管理器**: pnpm
-- **框架**: Hono(原生跑在 Workers 上,服务端渲染 + 少量原生 JS,无重前端框架、无构建链负担)
+- **包管理器**: pnpm(单包,前端与 Worker 依赖同根)
+- **后端**: Hono(Workers 原生,纯 JSON API,无 SSR)
+- **前端**: Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui 风格组件(React Router 7 + TanStack Query 5)
 - **RSS 解析**: fast-xml-parser(Workers 兼容)
 - **正文提取**: @mozilla/readability + linkedom(Workers 兼容)
 - **密码**: Web Crypto PBKDF2 哈希;session 用 HMAC 签名 cookie
