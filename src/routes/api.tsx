@@ -386,7 +386,10 @@ apiRoutes.get("/articles", async (c) => {
   const feedParam = c.req.query("feed");
   const feedId = feedParam ? Number(feedParam) : null;
 
-  const feedRows = await db.select({ id: feeds.id, title: feedTitleSql }).from(feeds).orderBy(feeds.id);
+  const feedRows = await db
+    .select({ id: feeds.id, title: feedTitleSql })
+    .from(feeds)
+    .orderBy(desc(feeds.createdAt), desc(feeds.id));
   const unreadRows = await db
     .select({ feedId: articles.feedId, count: sql<number>`count(*)` })
     .from(articles)
@@ -490,7 +493,11 @@ apiRoutes.get("/articles", async (c) => {
 
 apiRoutes.get("/feeds", async (c) => {
   const db = createDb(c.env);
-  const rows = await db.select().from(feeds).orderBy(feeds.id);
+  // 按添加时间倒序:最新添加的源排最前
+  const rows = await db
+    .select()
+    .from(feeds)
+    .orderBy(desc(feeds.createdAt), desc(feeds.id));
   const unreadRows = await db
     .select({ feedId: articles.feedId, count: sql<number>`count(*)` })
     .from(articles)
