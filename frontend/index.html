@@ -6,11 +6,16 @@
     <meta name="color-scheme" content="light dark" />
     <title>tiny-feedreader</title>
     <script>
-      // 首屏防闪烁:在渲染前按 localStorage / 系统偏好挂载 dark 类
+      // 首屏防闪烁:在渲染前解析主题。无记录(首次访问)时按系统偏好决定并写入 localStorage,
+      // 之后只认记录值,不再跟随系统
       try {
         var t = localStorage.getItem("theme");
-        var dark = t === "dark" || ((!t || t === "system") && matchMedia("(prefers-color-scheme: dark)").matches);
-        document.documentElement.classList.toggle("dark", dark);
+        if (t !== "light" && t !== "dark") {
+          t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+          localStorage.setItem("theme", t);
+        }
+        document.documentElement.classList.toggle("dark", t === "dark");
+        document.documentElement.style.colorScheme = t;
       } catch (e) {}
     </script>
   </head>

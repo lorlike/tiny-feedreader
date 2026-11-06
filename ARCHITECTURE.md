@@ -274,7 +274,7 @@ WHERE is_starred = 0 AND is_read = 1
 - **前端门卫**:`SessionProvider`(`lib/session.tsx`)显式持有会话状态,登录/登出/初始化后调用 `reload()` 切换界面——不依赖查询缓存失效机制(曾因此出现"退出后回不到登录页"的 bug)。
 - **登录限速**:连续失败 10 次锁 5 分钟(计数存 settings,防爆破)。
 - **CSRF**:SameSite=Lax + 所有 POST 校验 `Origin` 头同源,不引入额外 token。
-- **主题**:浅色/深色/跟随系统三态切换(顶栏按钮),存 localStorage;`index.html` 内联脚本在首屏渲染前挂载 `dark` 类防闪烁。
+- **主题**:只有浅色/深色两态(顶栏按钮切换),存 localStorage。首次访问无记录时按系统偏好定初值并立即写入 localStorage,此后不再跟随系统(后续也是切一次记一次);`index.html` 内联脚本在首屏渲染前挂载 `dark` 类防闪烁。
 
 ## 8. 安全设计
 
