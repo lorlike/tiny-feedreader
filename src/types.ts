@@ -11,6 +11,8 @@ export type Env = {
   ACCESS_TEAM_DOMAIN?: string;
   /** Cloudflare Access 应用的 Application Audience (AUD) Tag */
   ACCESS_AUD?: string;
+  /** Cloudflare AI Gateway 的认证 token;base URL 指向 gateway.ai.cloudflare.com 时使用 */
+  AI_GATEWAY_TOKEN?: string;
   /** 本地开发用:设为 1 时跳过 Access 验签(wrangler dev 不经过 Access 网关) */
   ACCESS_DEV_BYPASS?: string;
 };

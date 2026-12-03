@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkBlocks, contentBlocks, parseTranslationList } from "../src/lib/ai";
+import { chat, chunkBlocks, contentBlocks, parseTranslationList } from "../src/lib/ai";
 
 describe("contentBlocks / splitBlocks", () => {
   it("按顶层块切分,HTML 与文本对齐", () => {
@@ -62,5 +62,49 @@ describe("parseTranslationList", () => {
 
   it("完全无法解析时全部为 null", () => {
     expect(parseTranslationList("抱歉我做不到", 2)).toEqual([null, null]);
+  });
+});
+
+describe("AI Gateway 请求头", () => {
+  const msgs: { role: "user"; content: string }[] = [{ role: "user", content: "ping" }];
+  it("base URL 是网关时带 cf-aig-authorization", async () => {
+    const seen: Record<string, string>[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      seen.push(init.headers as Record<string, string>);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), {
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      await chat(
+        { baseUrl: "https://gateway.ai.cloudflare.com/v1/acc/feedreader/openrouter", apiKey: "or-key", model: "m", gatewayToken: "cf-token" },
+        msgs,
+      );
+      expect(seen[0]["cf-aig-authorization"]).toBe("Bearer cf-token");
+      expect(seen[0].authorization).toBe("Bearer or-key");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("直连第三方时不泄露 Cloudflare token", async () => {
+    const seen: Record<string, string>[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      seen.push(init.headers as Record<string, string>);
+      return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), {
+        headers: { "content-type": "application/json" },
+      });
+    }) as typeof fetch;
+    try {
+      await chat(
+        { baseUrl: "https://api.deepseek.com/v1", apiKey: "ds-key", model: "deepseek-chat", gatewayToken: "cf-token" },
+        msgs,
+      );
+      expect(seen[0]["cf-aig-authorization"]).toBeUndefined();
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   });
 });

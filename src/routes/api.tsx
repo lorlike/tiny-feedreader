@@ -87,7 +87,7 @@ async function requestAi(c: Context<App>, task: "summary" | "translate") {
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
 
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
   if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
 
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
@@ -134,7 +134,7 @@ apiRoutes.get("/articles/:id", async (c) => {
     article.readAt = unix();
   }
 
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
   let translations: (string | null)[] = [];
   try {
     translations = article.translatedBlocks ? (JSON.parse(article.translatedBlocks) as (string | null)[]) : [];
@@ -170,7 +170,7 @@ apiRoutes.post("/articles/:id/summarize/stream", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
   if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
   if (!article) return c.json({ error: "文章不存在" }, 404);
@@ -197,7 +197,7 @@ apiRoutes.post("/articles/:id/translate/stream", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
   if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
   if (!article) return c.json({ error: "文章不存在" }, 404);
@@ -254,7 +254,7 @@ apiRoutes.post("/settings/test-ai", async (c) => {
 
   if (!apiKey) {
     const db = createDb(c.env);
-    const saved = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
+    const saved = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
     if (saved) apiKey = saved.apiKey;
   }
   if (!baseUrl || !model || !apiKey) {
@@ -264,7 +264,7 @@ apiRoutes.post("/settings/test-ai", async (c) => {
   const started = Date.now();
   try {
     const reply = await chat(
-      { baseUrl, apiKey, model },
+      { baseUrl, apiKey, model, gatewayToken: c.env.AI_GATEWAY_TOKEN },
       [
         { role: "system", content: "You are a connectivity test." },
         { role: "user", content: "请只回复两个字:正常" },

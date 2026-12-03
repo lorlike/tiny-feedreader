@@ -244,6 +244,7 @@ sequenceDiagram
 - **摘要**:单次调用,提示词要求"用中文输出 3-5 句要点,忠实原文,不添加观点",写入 `ai_summary`。
 - **翻译**:把消毒后正文拆成块级片段(p/li/h*/blockquote…),按 ~2500 字符分批,带序号让模型返回 JSON 数组对齐原文块;某批解析失败则该批回退为整段直译;逐批增量写库,中断可续。`translated_blocks[i]` 与正文第 i 块对齐。
 - **语言检测**(`lang.ts`):CJK 字符占比 > 30% 判为中文,不提供翻译按钮;摘要不受语言限制。
+- **Cloudflare AI Gateway**(可选):`ai_base_url` 填 `https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/openrouter`,请求额外带 `cf-aig-authorization: Bearer <AI_GATEWAY_TOKEN>`(新建网关强制认证且不可关闭);供应商 Key 仍放 `Authorization`。该头只在 hostname 为 `gateway.ai.cloudflare.com` 时发送。网关开了 `collect_logs`,每次调用的 provider / 状态码 / token 数都能在 AI Gateway 日志里查到——排查供应商问题比直连快得多。
 - **失败**:`*_state='error'` + 错误信息,文章页显示重试按钮;429/5xx 依赖 job 退避自动重试。
 
 ### 7.5 数学公式(LaTeX)

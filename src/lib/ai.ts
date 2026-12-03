@@ -17,12 +17,36 @@ function endpoint(baseUrl: string): string {
   return /\/v\d+$/.test(base) ? `${base}/chat/completions` : `${base}/v1/chat/completions`;
 }
 
+/** base URL 是否指向 Cloudflare AI Gateway(provider 端点形如 …/{gateway}/openrouter) */
+function isAiGatewayUrl(baseUrl: string): boolean {
+  try {
+    return new URL(baseUrl).hostname === "gateway.ai.cloudflare.com";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 请求头。带认证的 AI Gateway 要求额外的 `cf-aig-authorization`,
+ * 但只在 base URL 确实是网关时才发——否则会把 Cloudflare token 泄露给第三方供应商。
+ */
+function requestHeaders(cfg: AiConfig): Record<string, string> {
+  const headers: Record<string, string> = {
+    "content-type": "application/json",
+    authorization: `Bearer ${cfg.apiKey}`,
+  };
+  if (cfg.gatewayToken && isAiGatewayUrl(cfg.baseUrl)) {
+    headers["cf-aig-authorization"] = `Bearer ${cfg.gatewayToken}`;
+  }
+  return headers;
+}
+
 export async function chat(cfg: AiConfig, messages: ChatMessage[], timeoutMs = 120_000): Promise<string> {
   let res: Response;
   try {
     res = await fetch(endpoint(cfg.baseUrl), {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
+      headers: requestHeaders(cfg),
       body: JSON.stringify({ model: cfg.model, messages, temperature: 0.2 }),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -53,7 +77,7 @@ export async function chatStream(
   try {
     res = await fetch(endpoint(cfg.baseUrl), {
       method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${cfg.apiKey}` },
+      headers: requestHeaders(cfg),
       body: JSON.stringify({ model: cfg.model, messages, temperature: 0.2, stream: true }),
       signal: AbortSignal.timeout(timeoutMs),
     });
