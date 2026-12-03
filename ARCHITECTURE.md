@@ -21,7 +21,7 @@
      jobs 表驱动的三类任务(由 tick 执行):
        fetch_feed      抓 XML → fast-xml-parser 归一化 → 文章入库
        extract_article 抓原文页 → Readability(linkedom)→ 白名单消毒 → 回写正文
-       ai_article      OpenAI 兼容接口 → 摘要 / 分段翻译 → 回写
+       ai_article      Workers AI 绑定 或 OpenAI 兼容接口 → 摘要 / 分段翻译 → 回写
 ```
 
 核心设计原则:**一切耗时工作都走 jobs 表 + 每分钟 tick,HTTP 请求和 Cron 都只是往队列里塞任务、领取小批量执行**。这样无论免费额度还是付费额度,执行模型都一致,也不会撞上 serverless 的单次执行限制。
@@ -37,7 +37,7 @@
 | 包管理 | pnpm(单包,前端依赖同根) | 用户指定 |
 | Feed 解析 | fast-xml-parser | 纯 JS、Workers 兼容、CPU 开销低;RSS 2.0 / Atom / RSS 1.0 自行归一化 |
 | 全文提取 | @mozilla/readability + linkedom | Readability 标准实现;linkedom 提供轻量 DOM |
-| AI | 直接 fetch OpenAI 兼容 `/v1/chat/completions` | 无 SDK 依赖,任何兼容供应商可用 |
+| AI | Workers AI 绑定(`env.AI.run`)+ 直接 fetch OpenAI 兼容 `/v1/chat/completions` | 前者免 Key、不出公网;后者无 SDK 依赖,任何兼容供应商可用 |
 | 认证 | Cloudflare Access(Zero Trust)+ jose 验签 | 应用内零密码、零会话表;边缘拦人,Worker 再验签防绕过 |
 | 静态资源 | Workers Static Assets(`frontend/dist`,SPA 回退) | Vite 构建产物;未命中路径返回 index.html |
 
@@ -63,7 +63,7 @@ Drizzle 定义,`drizzle-kit` 生成 SQL 迁移到 `migrations/`。时间统一�
 settings(单行,id = 1;鉴权不在这里,交给 Cloudflare Access)
   ai_base_url TEXT              -- 如 https://api.deepseek.com/v1
   ai_api_key_enc TEXT           -- AES-GCM 密文(密钥来自 wrangler secret ENCRYPTION_KEY);未配置该 secret 时存明文并在设置页提示
-  ai_model TEXT                 -- 如 deepseek-chat
+  ai_model TEXT                 -- @cf/… 走 Workers AI 绑定;其它走 ai_base_url 的 OpenAI 兼容接口
   retention_days INTEGER = 90   -- 清理天数
 
 feeds
@@ -244,6 +244,8 @@ sequenceDiagram
 - **摘要**:单次调用,提示词要求"用中文输出 3-5 句要点,忠实原文,不添加观点",写入 `ai_summary`。
 - **翻译**:把消毒后正文拆成块级片段(p/li/h*/blockquote…),按 ~2500 字符分批,带序号让模型返回 JSON 数组对齐原文块;某批解析失败则该批回退为整段直译;逐批增量写库,中断可续。`translated_blocks[i]` 与正文第 i 块对齐。
 - **语言检测**(`lang.ts`):CJK 字符占比 > 30% 判为中文,不提供翻译按钮;摘要不受语言限制。
+- **供应商双通道**(`lib/settings.ts` 的 `isWorkersAiModel`):模型名以 `@cf/` 开头 → `env.AI.run(model, {messages})`(Workers AI 绑定,免 Key、不出公网、无 WAF 风险);其余 → `fetch` OpenAI 兼容 `/v1/chat/completions`。两条通道都实现了一次性与流式,流式帧同时兼容 `{response}` 与 `{choices:[{delta}]}` 两种形状;设置页只在非 `@cf/` 模型时才要求 Base URL / API Key。
+- **选型实测**(同一篇文章、同一提示词,2026-12):`@cf/google/gemma-4-26b-a4b-it` 中文摘要质量最好(~30s、61 Neurons/篇),`@cf/meta/llama-4-scout-17b-16e-instruct` 最快(~6s、72 Neurons),`@cf/openai/gpt-oss-20b` 属推理模型(`content` 恒为 null,不可用),`@cf/zai-org/glm-4.7-flash` 过慢(>44s)。免费额度 10,000 Neurons/天 ≈ 摘要 160 篇/天。
 - **失败**:`*_state='error'` + 错误信息,文章页显示重试按钮;429/5xx 依赖 job 退避自动重试。
 
 ### 7.5 数学公式(LaTeX)

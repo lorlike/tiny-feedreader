@@ -9,7 +9,7 @@
 
 - RSS 2.0 / Atom / RSS 1.0 订阅,Cron 定时抓取 + 手动"立即刷新"
 - 每源可独立开关:全文提取(Readability)、AI 自动摘要、AI 自动翻译
-- AI 走任意 OpenAI 兼容接口(DeepSeek / OpenAI / Kimi / OpenRouter / 本地 Ollama…)
+- AI 双通道:模型名填 `@cf/…` 走 Cloudflare Workers AI(免费额度、无需 Key);填其它名字走任意 OpenAI 兼容接口(DeepSeek / OpenAI / OpenRouter / 本地 Ollama…)
 - 翻译为段落级双语对照,可一键切换"只看译文";手动操作走 SSE 流式实时渲染
 - 未读/已读、收藏(清理时永久保留)、浏览历史、按源浏览
 - 全文搜索(标题 + 正文,支持中文)、全部标为已读
@@ -73,7 +73,7 @@ Worker 会对每个请求校验 Access 附带的 `Cf-Access-Jwt-Assertion`(RS256
 |---|---|---|
 | 抓取调度 | `wrangler.toml` `[triggers]` | 每分钟 tick(默认);用户感知频率在源编辑页按源设置(15 分钟 ~ 每天) |
 | 数据保留 | 设置页 | 已读文章保留天数,默认 90,收藏永久保留 |
-| AI 服务 | 设置页 | OpenAI 兼容 Base URL(如 `https://api.deepseek.com/v1`)、API Key、模型名 |
+| AI 服务 | 设置页 | 模型名填 `@cf/google/gemma-4-26b-a4b-it` 等即用 Workers AI(免费 10,000 Neurons/天);填其它模型名则需 OpenAI 兼容 Base URL + API Key |
 | Key 加密 | `ENCRYPTION_KEY` secret | 配置后 API Key 以 AES-GCM 加密存 D1 |
 | 鉴权 | `wrangler.toml` `[vars]` + Zero Trust | `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD`;本地用 `.dev.vars` 的 `ACCESS_DEV_BYPASS=1` 跳过验签 |
 
