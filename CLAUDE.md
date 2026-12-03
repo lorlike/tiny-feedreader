@@ -29,17 +29,19 @@ pnpm deploy           # = build:web + wrangler deploy
 - **fetch_feed 分片**:单次最多处理 5 条(CHUNK),剩余条目序列化进续跑任务 payload;**绝不能靠重新抓源续跑**(源会 304)。
 - **手动 AI = SSE 流式直连**(`/api/articles/:id/{summarize,translate}/stream`),自动(按源开关)= 任务队列;两条路径共用提示词/分块,结果都落库(`ai_summary` / `translated_blocks` 与正文块对齐)。
 - **搜索** = 标题+正文 LIKE(`%`/`_` 已转义),无 FTS。
+- **数学公式** = 入库前 `normalizeMath` 把 MathML/`math/tex` script/公式图片/`\[…\]`/HTML 转义统一成 `$…$`、`$$…$$` 明文;前端 KaTeX 动态 import(无公式不下载 JS/CSS)。
 - **认证** = 无状态 HMAC cookie(Secure 按请求协议自动加);前端门卫是 `SessionProvider`(`frontend/src/lib/session.tsx`),登录/登出后调 `reload()`。
 - **静态资源** = Workers Assets 指向 `frontend/dist`,not_found_handling 为 SPA 回退;改前端代码后需重新 build:web(wrangler 不热更 dist)。
 
 ## 必须遵守的约定
 
 1. **前端禁止原生 alert/confirm/prompt**:错误/结果用 toast(`ToasterProvider` 的 `useToast`);破坏性操作用 `ConfirmDialog`(Radix Dialog)二次确认。见 ARCHITECTURE.md §5。
-2. **所有入库 HTML 必须过 `sanitizeHtml`**(lib/sanitize.ts 白名单),模型输出永不直接拼进页面。
+2. **所有入库 HTML 必须过 `sanitizeHtml`**(lib/sanitize.ts 白名单),模型输出永不直接拼进页面。正文入库顺序固定为 `sanitizeHtml(normalizeMath(原始 HTML), baseUrl)` —— 先归一化数学公式(保留原始 LaTeX),再消毒(白名单会把 `<math>`/`<script>` 剥掉)。
 3. **fetch 外部资源必须走 `fetchLimited`**(15s 超时 + 5MB 上限)。
 4. **改 `schema.ts` 后**:`pnpm db:generate` → `pnpm db:migrate:local`,部署前 `pnpm db:migrate:remote`。
 5. **时间统一 Unix 秒**(`src/types.ts` 的 `unix()`)。
-6. Worker 侧无 DOM:正文处理一律用 linkedom(`lib/ai.ts` 的 `contentBlocks`/`htmlToText` 已封装)。
+6. Worker 侧无 DOM:正文处理一律用 linkedom(`lib/ai.ts` 的 `contentBlocks`/`htmlToText` 已封装)。linkedom 的 d.ts 用值而非类型(Element/Document 是 class 声明),需要元素类型时用 `any` 或对 `document` 做参数推导。
+7. **数学公式** = 纯文本定界符 `$…$`/`$$…$$`(lib/math.ts 归一化),前端文章页用 KaTeX 按需动态 import 渲染;`code/pre/a` 内不渲染。
 
 ## 已知坑(踩过的)
 

@@ -5,6 +5,7 @@ import { createDb } from "../lib/db";
 import { sha256Hex } from "../lib/crypto";
 import { fetchLimited } from "../lib/http";
 import { detectLang } from "../lib/lang";
+import { normalizeMath } from "../lib/math";
 import { extractArticle } from "../lib/readability";
 import { sanitizeHtml } from "../lib/sanitize";
 import { unix, type Env } from "../types";
@@ -39,7 +40,7 @@ export async function handleExtractArticle(env: Env, { articleId }: { articleId:
     }
 
     if (extracted) {
-      const contentHtml = sanitizeHtml(extracted.contentHtml, article.url);
+      const contentHtml = sanitizeHtml(normalizeMath(extracted.contentHtml), article.url);
       if (htmlToText(contentHtml).length >= MIN_TEXT_LENGTH) {
         const lang = detectLang(extracted.text);
         await db

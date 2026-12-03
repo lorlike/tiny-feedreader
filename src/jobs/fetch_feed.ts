@@ -5,6 +5,7 @@ import { sha256Hex } from "../lib/crypto";
 import { parseFeed, type NormalizedItem } from "../lib/feedparse";
 import { fetchLimited } from "../lib/http";
 import { detectLang } from "../lib/lang";
+import { normalizeMath } from "../lib/math";
 import { sanitizeHtml } from "../lib/sanitize";
 import { createDb } from "../lib/db";
 import { unix, type Env } from "../types";
@@ -96,7 +97,7 @@ export async function handleFetchFeed(env: Env, { feedId, items }: { feedId: num
   const slice = pending.slice(0, CHUNK);
   for (const entry of slice) {
     const contentHtml = entry.contentHtml
-      ? sanitizeHtml(entry.contentHtml, entry.url ?? feed.siteUrl ?? feed.url)
+      ? sanitizeHtml(normalizeMath(entry.contentHtml), entry.url ?? feed.siteUrl ?? feed.url)
       : null;
     const lang = contentHtml ? detectLang(htmlToText(contentHtml)) : "other";
     const publishedAt = entry.publishedAt ?? now;

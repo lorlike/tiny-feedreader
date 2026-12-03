@@ -122,3 +122,17 @@
 .article-content th {
   @apply border border-border px-2 py-1;
 }
+
+/* KaTeX 公式:行内跟随文字,块级独占一行并出横向滚动条 */
+.math-inline {
+  @apply inline-block align-baseline;
+}
+.math-display {
+  @apply my-3 overflow-x-auto overflow-y-hidden py-1 text-center;
+}
+.katex {
+  font-size: 1.05em;
+}
+.katex-display {
+  @apply m-0;
+}

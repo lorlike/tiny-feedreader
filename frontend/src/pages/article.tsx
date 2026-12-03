@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { consumeSSE } from "@/lib/sse";
 import { getArticle, setArticleState } from "@/lib/api";
+import { renderMath } from "@/lib/math";
 import type { ArticleBlock } from "@/lib/types";
 import { fmtDate } from "@/lib/utils";
 import { Layout } from "@/components/layout";
@@ -249,8 +250,17 @@ function SummaryBox(props: { id: number; state: string; summary: string | null; 
 }
 
 function ArticleBody({ blocks, onlyTranslation }: { blocks: ArticleBlock[]; onlyTranslation: boolean }) {
+  const bodyRef = React.useRef<HTMLDivElement>(null);
+
+  // 正文与译文里的 $…$ / $$…$$ 交给 KaTeX;KaTeX 按需加载
+  React.useEffect(() => {
+    const root = bodyRef.current;
+    if (!root) return;
+    void renderMath(root);
+  }, [blocks, onlyTranslation]);
+
   return (
-    <div className={`article-content ${onlyTranslation ? "translation-only" : ""}`}>
+    <div ref={bodyRef} className={`article-content ${onlyTranslation ? "translation-only" : ""}`}>
       {blocks.length === 0 && <p className="text-muted-foreground">(无正文,可访问原文查看)</p>}
       {blocks.map((b, i) => (
         <div className="block" key={i}>

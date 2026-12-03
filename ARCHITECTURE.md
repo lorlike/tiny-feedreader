@@ -151,7 +151,7 @@ jobs
     ├── app.tsx                # Hono 实例、中间件、/api 挂载、静态资源回退
     ├── cron.ts                # scheduled:调度 tick 与每日清理
     ├── jobs/                  # runner + fetch_feed / extract_article / ai_article
-    ├── lib/                   # db / auth / feedparse / sanitize / readability / ai / lang / crypto / http / settings
+    ├── lib/                   # db / auth / feedparse / sanitize / math / readability / ai / lang / crypto / http / settings
     └── routes/api.tsx         # 全部 JSON 端点
 ```
 
@@ -219,7 +219,7 @@ jobs
 
 ### 7.3 全文提取(extract_article)
 
-抓文章 URL(同 5MB 限制)→ linkedom 构建文档 → Readability 提取 → **白名单消毒**(允许 p/a/img/h1-6/ul/ol/li/blockquote/pre/code/table 等,剥除 script/iframe/style/事件属性/危险协议,补全 img 相对地址并加 `loading=lazy`)→ 回写 `content_html`。失败则保留 feed 自带内容,不重试正文。
+抓文章 URL(同 5MB 限制)→ linkedom 构建文档 → Readability 提取 → **数学归一化**(见 7.5)→ **白名单消毒**(允许 p/a/img/h1-6/ul/ol/li/blockquote/pre/code/table 等,剥除 script/iframe/style/事件属性/危险协议,补全 img 相对地址并加 `loading=lazy`)→ 回写 `content_html`。失败则保留 feed 自带内容,不重试正文。
 
 ### 7.4 AI 摘要与翻译(ai_article)
 
@@ -275,6 +275,22 @@ WHERE is_starred = 0 AND is_read = 1
 - **登录限速**:连续失败 10 次锁 5 分钟(计数存 settings,防爆破)。
 - **CSRF**:SameSite=Lax + 所有 POST 校验 `Origin` 头同源,不引入额外 token。
 - **主题**:只有浅色/深色两态(顶栏按钮切换),存 localStorage。首次访问无记录时按系统偏好定初值并立即写入 localStorage,此后不再跟随系统(后续也是切一次记一次);`index.html` 内联脚本在首屏渲染前挂载 `dark` 类防闪烁。
+
+### 7.5 数学公式(LaTeX)
+
+入库顺序为 `normalizeMath(原始 HTML)` → `sanitizeHtml`(`fetch_feed` 与 `extract_article` 都走这条链路)。归一化把各种公式写法统一成**纯文本定界符**后再入库:
+
+| 来源写法 | 归一化结果 |
+| --- | --- |
+| `<math>` + `<annotation encoding="application/x-tex">`(MathML,含 Wikipedia/LaTeXML) | `$$LATEX$$` |
+| `<script type="math/tex">` / `mode=display`(MathJax 2 就地渲染前) | `$LATEX$` / `$$LATEX$$` |
+| 公式图片 `<img alt="\frac{a}{b}">` | `$\frac{a}{b}$` |
+| `\[…\]` / `\(…\)` 定界符 | `$$…$$` / `$…$` |
+| HTML 转义(`&#92;frac`、`&#36;`) | 还原成 `\frac`、`$` |
+
+选纯文本定界符而不是保留 `<math>`:`sanitizeHtml` 白名单要剥掉 `<math>/<script>`,明文 LaTeX 存库后既能被 KaTeX 渲染,也能原样喂给 AI 摘要/翻译(公式不丢失),`content_hash` 也稳定。
+
+前端 `frontend/src/lib/math.ts` 在文章页渲染后用 KaTeX 把文本节点里的 `$…$`(行内)与独占一行的 `$$…$$`(块级)替换成公式节点:`katex` 与 `katex.min.css` 都是**按需动态 import**,无公式的文章不加载(JS ~260KB/CSS 30KB + 字体只在首次出现公式时拉取,且长期缓存)。`code/pre/a` 内的 `$` 一律不动。译文段落在读库时就已带定界符,因此双语对照两侧公式同时渲染。
 
 ## 8. 安全设计
 
@@ -343,7 +359,7 @@ Worker 之间通过公网 URL 互相抓取时,如果双方都在**同一账号�
 
 ## 11. 测试策略
 
-- **单测**(vitest,Node 环境):feedparse 归一化(RSS/Atom/RDF 样本)、sanitize 白名单、auth 的 PBKDF2/HMAC、lang 检测、AI 分块对齐的 JSON 解析容错。
+- **单测**(vitest,Node 环境):feedparse 归一化(RSS/Atom/RDF 样本)、sanitize 白名单、math 归一化(MathML/script/定界符/代码块例外)、前端公式渲染(linkedom + mock KaTeX)、auth 的 PBKDF2/HMAC、lang 检测、AI 分块对齐的 JSON 解析容错。
 - **本地集成**:`wrangler dev` + 本地 D1,用固定 fixture feed 走完 tick → 抓取 → 提取 → AI(mock LLM 端点,用本地 worker 模拟 OpenAI 接口)全链路。
 - 手动验收清单对照 REQUIREMENTS.md 逐条过。
 
