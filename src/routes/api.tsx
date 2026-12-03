@@ -12,17 +12,8 @@ import {
   summaryMessages,
   translateGroup,
 } from "../lib/ai";
-import {
-  clearedSessionCookie,
-  createSessionValue,
-  hashPassword,
-  parseCookies,
-  sessionCookie,
-  verifyPassword,
-  verifySessionValue,
-  requestIsSecure,
-} from "../lib/auth";
-import { encryptText, randomBase64 } from "../lib/crypto";
+import { accessConfig, accessLogoutUrl } from "../lib/access";
+import { encryptText } from "../lib/crypto";
 import { createDb } from "../lib/db";
 import { aiConfig } from "../lib/settings";
 import { unix, type App } from "../types";
@@ -311,69 +302,17 @@ apiRoutes.get("/unread", async (c) => {
   });
 });
 
-/* ---------- 会话与认证(SPA) ---------- */
+/* ---------- 调用者身份(Cloudflare Access)---------- */
 
-/** 公开端点:前端引导用,判断是否已初始化/已登录 */
-apiRoutes.get("/session", async (c) => {
-  const row = c.get("settingsRow");
-  const initialized = Boolean(row?.passwordHash && row.sessionSecret);
-  let authenticated = false;
-  if (initialized && row?.sessionSecret) {
-    const cookies = parseCookies(c.req.header("cookie"));
-    authenticated = await verifySessionValue(row.sessionSecret, cookies.session);
-  }
-  return c.json({ initialized, authenticated });
-});
-
-apiRoutes.post("/setup", async (c) => {
-  const row = c.get("settingsRow");
-  if (row?.passwordHash) return c.json({ error: "已初始化" }, 409);
-  const body = (await c.req.json().catch(() => ({}))) as { password?: unknown };
-  const password = typeof body.password === "string" ? body.password : "";
-  if (password.length < 8) return c.json({ error: "密码至少 8 位" }, 400);
-
-  const db = createDb(c.env);
-  const { hash, salt } = await hashPassword(password);
-  const sessionSecret = randomBase64(32);
-  await db
-    .insert(settings)
-    .values({ id: 1, passwordHash: hash, passwordSalt: salt, sessionSecret })
-    .onConflictDoUpdate({ target: settings.id, set: { passwordHash: hash, passwordSalt: salt, sessionSecret } });
-
-  const session = await createSessionValue(sessionSecret);
-  c.header("set-cookie", sessionCookie(session.value, session.maxAge, requestIsSecure(c.req.raw)));
-  return c.json({ ok: true });
-});
-
-apiRoutes.post("/login", async (c) => {
-  const row = c.get("settingsRow");
-  if (!row?.passwordHash || !row.passwordSalt) return c.json({ error: "未初始化" }, 404);
-
-  const now = unix();
-  if (row.lockedUntil > now) return c.json({ error: "失败次数过多,请 5 分钟后再试" }, 429);
-
-  const body = (await c.req.json().catch(() => ({}))) as { password?: unknown };
-  const password = typeof body.password === "string" ? body.password : "";
-  if (!(await verifyPassword(password, row.passwordSalt, row.passwordHash))) {
-    const db = createDb(c.env);
-    const failures = row.loginFailures + 1;
-    await db
-      .update(settings)
-      .set({ loginFailures: failures, lockedUntil: failures >= 10 ? now + 300 : 0 })
-      .where(eq(settings.id, 1));
-    return c.json({ error: "密码错误" }, 401);
-  }
-
-  const db = createDb(c.env);
-  await db.update(settings).set({ loginFailures: 0, lockedUntil: 0 }).where(eq(settings.id, 1));
-  const session = await createSessionValue(row.sessionSecret!);
-  c.header("set-cookie", sessionCookie(session.value, session.maxAge, requestIsSecure(c.req.raw)));
-  return c.json({ ok: true });
-});
-
-apiRoutes.post("/logout", (c) => {
-  c.header("set-cookie", clearedSessionCookie());
-  return c.json({ ok: true });
+/** 前端顶栏用:显示当前 Access 用户,并给出 Access 的登出地址 */
+apiRoutes.get("/me", (c) => {
+  const identity = c.get("identity");
+  const cfg = accessConfig(c.env);
+  return c.json({
+    email: identity.email,
+    serviceToken: identity.serviceToken,
+    accessLogoutUrl: cfg ? accessLogoutUrl(cfg.teamDomain) : null,
+  });
 });
 
 /* ---------- 文章列表(SPA)---------- */
@@ -599,8 +538,6 @@ apiRoutes.get("/settings", (c) => {
 
 apiRoutes.put("/settings", async (c) => {
   const db = createDb(c.env);
-  const row = c.get("settingsRow");
-  if (!row) return c.json({ error: "未初始化" }, 404);
 
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
   const aiApiKey = typeof body.aiApiKey === "string" ? body.aiApiKey.trim() : "";
@@ -610,27 +547,11 @@ apiRoutes.put("/settings", async (c) => {
     retentionDays: Math.min(3650, Math.max(7, Number(body.retentionDays) || 90)),
   };
   if (aiApiKey) update.aiApiKeyEnc = await encryptText(c.env.ENCRYPTION_KEY, aiApiKey);
-  await db.update(settings).set(update).where(eq(settings.id, 1));
+  // 单行表:没有行(全新部署)时插入,否则更新
+  await db
+    .insert(settings)
+    .values({ id: 1, ...update })
+    .onConflictDoUpdate({ target: settings.id, set: update });
   return c.json({ ok: true });
 });
 
-apiRoutes.post("/settings/password", async (c) => {
-  const db = createDb(c.env);
-  const row = c.get("settingsRow");
-  if (!row?.passwordHash || !row.passwordSalt) return c.json({ error: "未初始化" }, 404);
-
-  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-  const current = typeof body.currentPassword === "string" ? body.currentPassword : "";
-  const next = typeof body.newPassword === "string" ? body.newPassword : "";
-  if (!(await verifyPassword(current, row.passwordSalt, row.passwordHash))) {
-    return c.json({ error: "当前密码错误" }, 400);
-  }
-  if (next.length < 8) return c.json({ error: "新密码至少 8 位" }, 400);
-
-  const { hash, salt } = await hashPassword(next);
-  const sessionSecret = randomBase64(32); // 轮换即全端下线
-  await db.update(settings).set({ passwordHash: hash, passwordSalt: salt, sessionSecret }).where(eq(settings.id, 1));
-  const session = await createSessionValue(sessionSecret);
-  c.header("set-cookie", sessionCookie(session.value, session.maxAge, requestIsSecure(c.req.raw)));
-  return c.json({ ok: true });
-});

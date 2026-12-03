@@ -1,6 +1,6 @@
-import { NavLink, Outlet, useNavigate } from "react-router";
-import { logout } from "@/lib/api";
-import { useSession } from "@/lib/session";
+import { NavLink, Outlet } from "react-router";
+import { useQuery } from "@tanstack/react-query";
+import { getMe } from "@/lib/api";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 /** 全局顶栏 + 页面出口 */
@@ -19,14 +19,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
 }
 
 function NavLinks() {
-  const navigate = useNavigate();
-  const { reload } = useSession();
-
-  const handleLogout = async () => {
-    await logout();
-    await reload();
-    navigate("/", { replace: true });
-  };
+  // 鉴权在边缘完成;这里只拿身份来显示邮箱和 Access 的登出入口
+  const { data: me } = useQuery({ queryKey: ["me"], queryFn: getMe, staleTime: 10 * 60_000 });
 
   const linkCls = ({ isActive }: { isActive: boolean }) =>
     isActive ? "text-foreground" : "text-muted-foreground hover:text-foreground";
@@ -40,13 +34,17 @@ function NavLinks() {
       <NavLink to="/settings" className={linkCls}>
         设置
       </NavLink>
-      <button
-        type="button"
-        onClick={handleLogout}
-        className="cursor-pointer text-muted-foreground hover:text-foreground"
-      >
-        退出
-      </button>
+      {me && (
+        <span className="hidden text-muted-foreground sm:inline" title={me.email}>
+          {me.email}
+        </span>
+      )}
+      {me?.accessLogoutUrl && (
+        // Access 登出:清掉 CF_Authorization cookie 后回到 Access 登录页
+        <a href={me.accessLogoutUrl} className="text-muted-foreground hover:text-foreground">
+          退出
+        </a>
+      )}
     </nav>
   );
 }

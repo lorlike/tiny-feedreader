@@ -7,7 +7,7 @@
 - **平台**: Cloudflare Workers(单一目标平台,不考虑 Vercel)
 - **数据库**: Cloudflare D1(SQLite),通过 Drizzle ORM 访问,便于将来换库
 - **定时抓取**: Workers Cron Triggers 后台定时拉取(频率可配,默认每小时),页面另提供"立即刷新"按钮
-- **账号**: 仅自己用。单管理员,首次访问进入初始化页设置密码,之后密码登录(session cookie)
+- **账号**: 仅自己用。鉴权交给 **Cloudflare Access**(Zero Trust),应用内不实现密码/登录页;策略限定本人邮箱,未登录者被边缘拦下
 - **界面语言**: 中文(固定,不做 i18n)
 - **暗色模式**: 手动切换浅色/深色(不提供"跟随系统"选项;首次访问无记录时按 `prefers-color-scheme` 初始化并记住)
 
@@ -57,5 +57,5 @@
 - **前端**: Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui 风格组件(React Router 7 + TanStack Query 5)
 - **RSS 解析**: fast-xml-parser(Workers 兼容)
 - **正文提取**: @mozilla/readability + linkedom(Workers 兼容)
-- **密码**: Web Crypto PBKDF2 哈希;session 用 HMAC 签名 cookie
+- **鉴权**: Cloudflare Access(Zero Trust 自托管应用)+ Worker 内 jose 验签 `Cf-Access-Jwt-Assertion`(RS256 / iss / aud / exp)
 - **AI 调用**: 直接 fetch OpenAI 兼容 `/v1/chat/completions`,无 SDK 依赖

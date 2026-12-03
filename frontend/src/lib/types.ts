@@ -1,5 +1,12 @@
 /** 与 Worker API 对应的类型 */
-export type Session = { initialized: boolean; authenticated: boolean };
+
+/** 已通过 Cloudflare Access 验签的调用者 */
+export type Identity = {
+  email: string;
+  serviceToken: boolean;
+  /** Access 的登出地址;本地开发(未配置 Access)为 null */
+  accessLogoutUrl: string | null;
+};
 
 export type FeedLink = { id: number; title: string; unread: number };
 

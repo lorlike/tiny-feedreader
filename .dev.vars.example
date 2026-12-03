@@ -1,0 +1,4 @@
+# 复制为 .dev.vars(已被 .gitignore 忽略)后生效。
+# wrangler dev 的请求不经过 Cloudflare Access,本地需显式跳过验签;
+# 若想本地也验证 JWT,删掉这行并让请求带上 Cf-Access-Jwt-Assertion 头。
+ACCESS_DEV_BYPASS=1

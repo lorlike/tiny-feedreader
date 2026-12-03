@@ -14,7 +14,7 @@
 - 未读/已读、收藏(清理时永久保留)、浏览历史、按源浏览
 - 全文搜索(标题 + 正文,支持中文)、全部标为已读
 - 浅色/深色主题切换(首次访问按系统偏好初始化)
-- 单用户密码登录;已读文章按可配置天数自动清理
+- 鉴权交给 Cloudflare Access(Zero Trust),应用内不再有密码;已读文章按可配置天数自动清理
 
 ## 快速开始(本地开发)
 
@@ -22,7 +22,8 @@
 pnpm install
 pnpm db:migrate:local     # 初始化本地 D1(首次)
 pnpm build:web            # 构建前端(或 pnpm dev:web 启动 Vite 热更新,API 代理到 8787)
-pnpm dev                  # http://localhost:8787 → /setup 设置密码
+cp .dev.vars.example .dev.vars   # 本地跳过 Access 验签(wrangler dev 不经过 Access 网关)
+pnpm dev                  # http://localhost:8787
 ```
 
 测试:
@@ -47,7 +48,24 @@ pnpm deploy
 pnpm exec wrangler secret put ENCRYPTION_KEY   # 输入任意 32 字节随机串
 ```
 
-部署后打开 `https://<name>.<account>.workers.dev`,首次访问进入 `/setup` 设置管理员密码,再到 `/settings` 填 AI 的 Base URL / API Key / 模型名。
+### 用 Cloudflare Access 保护应用(必需)
+
+应用自身没有登录页,身份由 Cloudflare Access 提供:
+
+1. Zero Trust > Access controls > Applications > **Add an application > Self-hosted**,域名填你的阅读器域名(如 `feedreader.example.com`),策略限定为本人邮箱。
+2. 把应用的 **Application Audience (AUD) Tag** 和团队域名写进 `wrangler.toml` 的 `[vars]`:
+
+   ```toml
+   [vars]
+   ACCESS_TEAM_DOMAIN = "https://<team>.cloudflareaccess.com"
+   ACCESS_AUD = "<Application Audience Tag>"
+   ```
+
+3. `pnpm deploy`,再访问域名,先过 Access 登录页,然后直接进入应用。
+
+Worker 会对每个请求校验 Access 附带的 `Cf-Access-Jwt-Assertion`(RS256,校验签名 / `iss` / `aud` / 过期时间),因此绕过 Access 直连 Worker 也会被拒。`ACCESS_AUD` 未配置时视为本地开发直接放行,**生产必须配置**。
+
+部署完成后到 `/settings` 填 AI 的 Base URL / API Key / 模型名。
 
 ## 配置说明
 
@@ -57,6 +75,7 @@ pnpm exec wrangler secret put ENCRYPTION_KEY   # 输入任意 32 字节随机串
 | 数据保留 | 设置页 | 已读文章保留天数,默认 90,收藏永久保留 |
 | AI 服务 | 设置页 | OpenAI 兼容 Base URL(如 `https://api.deepseek.com/v1`)、API Key、模型名 |
 | Key 加密 | `ENCRYPTION_KEY` secret | 配置后 API Key 以 AES-GCM 加密存 D1 |
+| 鉴权 | `wrangler.toml` `[vars]` + Zero Trust | `ACCESS_TEAM_DOMAIN` / `ACCESS_AUD`;本地用 `.dev.vars` 的 `ACCESS_DEV_BYPASS=1` 跳过验签 |
 
 ## 目录结构
 

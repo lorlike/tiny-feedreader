@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { changePassword, getSettings, saveSettings, testAi } from "@/lib/api";
+import { getSettings, saveSettings, testAi } from "@/lib/api";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -62,16 +62,6 @@ export function SettingsPage() {
       setTesting(false);
     }
   };
-
-  const changePwd = useMutation({
-    mutationFn: (formData: FormData) =>
-      changePassword(formData.get("current_password") as string, formData.get("new_password") as string),
-    onSuccess: () => {
-      toast({ message: "密码已修改,其他会话已全部退出" });
-      queryClient.invalidateQueries();
-    },
-    onError: (e) => toast({ message: e.message, variant: "error" }),
-  });
 
   if (isLoading || !settings) {
     return (
@@ -154,32 +144,6 @@ export function SettingsPage() {
           </CardContent>
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">修改密码</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form
-              className="grid gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                changePwd.mutate(new FormData(e.currentTarget));
-              }}
-            >
-              <Label className="grid gap-1.5">
-                当前密码
-                <Input type="password" name="current_password" required autoComplete="current-password" />
-              </Label>
-              <Label className="grid gap-1.5">
-                新密码(至少 8 位)
-                <Input type="password" name="new_password" minLength={8} required autoComplete="new-password" />
-              </Label>
-              <Button type="submit" variant="outline" className="justify-self-start" disabled={changePwd.isPending}>
-                修改并注销所有会话
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
       </main>
     </Layout>
   );

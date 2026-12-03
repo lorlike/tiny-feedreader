@@ -15,6 +15,13 @@
       "when": 1788706312613,
       "tag": "0001_icy_wild_pack",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1796311316274,
+      "tag": "0003_drop_auth_columns",
+      "breakpoints": true
     }
   ]
 }

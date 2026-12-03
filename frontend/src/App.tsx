@@ -1,28 +1,14 @@
 import { Navigate, Route, Routes } from "react-router";
-import { useSession } from "./lib/session";
-import { AuthPage } from "./pages/auth";
 import { ArticlePage } from "./pages/article";
 import { FeedsPage } from "./pages/feeds";
 import { ListPage } from "./pages/list";
 import { SettingsPage } from "./pages/settings";
-import { Skeleton } from "./components/ui/skeleton";
 
+/**
+ * 鉴权在边缘完成:Cloudflare Access 未放行的请求根本到不了 Worker,
+ * 因此前端不再有登录/初始化门卫,只有路由。
+ */
 export function App() {
-  const { session } = useSession();
-
-  if (session === null) {
-    return (
-      <div className="mx-auto max-w-3xl space-y-4 p-8">
-        <Skeleton className="h-8 w-48" />
-        <Skeleton className="h-24 w-full" />
-        <Skeleton className="h-64 w-full" />
-      </div>
-    );
-  }
-
-  if (!session.initialized) return <AuthPage mode="setup" />;
-  if (!session.authenticated) return <AuthPage mode="login" />;
-
   return (
     <Routes>
       <Route path="/" element={<ListPage />} />

@@ -3,12 +3,12 @@ import type {
   ArticleDetail,
   ArticleListResult,
   Feed,
-  Session,
+  Identity,
   Settings,
 } from "./types";
 
 export { ApiError } from "./types";
-export type { ArticleDetail, ArticleListResult, Feed, Session, Settings } from "./types";
+export type { ArticleDetail, ArticleListResult, Feed, Identity, Settings } from "./types";
 
 async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
   const { json, ...rest } = init ?? {};
@@ -22,20 +22,9 @@ async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Pr
   return data;
 }
 
-export function getSession() {
-  return api<Session>("/api/session");
-}
-
-export function setup(password: string) {
-  return api<{ ok: true }>("/api/setup", { method: "POST", json: { password } });
-}
-
-export function login(password: string) {
-  return api<{ ok: true }>("/api/login", { method: "POST", json: { password } });
-}
-
-export function logout() {
-  return api<{ ok: true }>("/api/logout", { method: "POST" });
+/** 当前 Access 用户(鉴权在边缘完成,这里只用于展示邮箱与登出入口) */
+export function getMe() {
+  return api<Identity>("/api/me");
 }
 
 export type ListParams = { filter: string; feed?: number; q?: string; cursor?: string };
@@ -122,13 +111,6 @@ export function saveSettings(patch: {
   retentionDays: number;
 }) {
   return api<{ ok: true }>("/api/settings", { method: "PUT", json: patch });
-}
-
-export function changePassword(currentPassword: string, newPassword: string) {
-  return api<{ ok: true }>("/api/settings/password", {
-    method: "POST",
-    json: { currentPassword, newPassword },
-  });
 }
 
 export function testAi(payload: { ai_base_url: string; ai_api_key: string; ai_model: string }) {

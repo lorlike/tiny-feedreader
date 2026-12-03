@@ -1,17 +1,12 @@
 import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 
-/** 单行表(id 恒为 1):站点级配置 */
+/** 单行表(id 恒为 1):站点级配置。鉴权交给 Cloudflare Access,不再存密码 */
 export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
-  passwordHash: text("password_hash"),
-  passwordSalt: text("password_salt"),
-  sessionSecret: text("session_secret"),
   aiBaseUrl: text("ai_base_url").notNull().default(""),
   aiApiKeyEnc: text("ai_api_key_enc"),
   aiModel: text("ai_model").notNull().default(""),
   retentionDays: integer("retention_days").notNull().default(90),
-  loginFailures: integer("login_failures").notNull().default(0),
-  lockedUntil: integer("locked_until").notNull().default(0),
 });
 
 export const feeds = sqliteTable(

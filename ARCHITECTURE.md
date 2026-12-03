@@ -10,7 +10,7 @@
 浏览器 ──HTTPS──▶ Cloudflare Worker
                    ├─ 静态资源(Workers Assets):frontend/dist 的 React SPA
                    │   └─ 未命中路径按 SPA 回退返回 index.html
-                   ├─ /api/*(Hono 纯 JSON):会话认证、文章、订阅源、设置、AI
+                   ├─ /api/*(Hono 纯 JSON):文章、订阅源、设置、AI(鉴权由 Access 边缘完成)
                    └─ scheduled(Cron):
                         ├─ * * * * *   调度 tick:入队到期任务,领取并执行 ≤5 个 job
                         └─ 30 3 * * *  数据清理:删除已读且超期文章
@@ -38,7 +38,7 @@
 | Feed 解析 | fast-xml-parser | 纯 JS、Workers 兼容、CPU 开销低;RSS 2.0 / Atom / RSS 1.0 自行归一化 |
 | 全文提取 | @mozilla/readability + linkedom | Readability 标准实现;linkedom 提供轻量 DOM |
 | AI | 直接 fetch OpenAI 兼容 `/v1/chat/completions` | 无 SDK 依赖,任何兼容供应商可用 |
-| 认证 | PBKDF2(Web Crypto)+ HMAC 签名 cookie | Workers 原生 API,无原生依赖 |
+| 认证 | Cloudflare Access(Zero Trust)+ jose 验签 | 应用内零密码、零会话表;边缘拦人,Worker 再验签防绕过 |
 | 静态资源 | Workers Static Assets(`frontend/dist`,SPA 回退) | Vite 构建产物;未命中路径返回 index.html |
 
 ## 3. 运行时约束与总体策略
@@ -60,10 +60,7 @@ serverless 的限制决定了架构形态,以下是硬约束和对应策略:
 Drizzle 定义,`drizzle-kit` 生成 SQL 迁移到 `migrations/`。时间统一存 Unix 秒。
 
 ```
-settings(单行,id = 1)
-  password_hash TEXT            -- PBKDF2-SHA256(100k 轮)hex
-  password_salt TEXT            -- 随机 16B,base64
-  session_secret TEXT           -- 随机 32B,初始化时生成,HMAC 签名 cookie
+settings(单行,id = 1;鉴权不在这里,交给 Cloudflare Access)
   ai_base_url TEXT              -- 如 https://api.deepseek.com/v1
   ai_api_key_enc TEXT           -- AES-GCM 密文(密钥来自 wrangler secret ENCRYPTION_KEY);未配置该 secret 时存明文并在设置页提示
   ai_model TEXT                 -- 如 deepseek-chat
@@ -137,15 +134,15 @@ jobs
 │   ├── index.html             # 含防主题闪烁的内联脚本
 │   ├── vite.config.ts         # dev 时 /api 代理到 wrangler(8787)
 │   └── src/
-│       ├── main.tsx           # QueryClient + SessionProvider + Router 装配
-│       ├── App.tsx            # 会话门卫:未初始化→setup,未登录→login
-│       ├── pages/             # list / article / feeds / settings / auth
+│       ├── main.tsx           # QueryClient + Toaster + Router 装配
+│       ├── App.tsx            # 纯路由(鉴权在边缘完成,前端无门卫)
+│       ├── pages/             # list / article / feeds / settings
 │       ├── components/
 │       │   ├── ui/            # shadcn 风格基础组件(button/input/card/dialog/switch…)
-│       │   ├── layout.tsx     # 顶栏(导航 + 主题切换 + 退出)
+│       │   ├── layout.tsx     # 顶栏(导航 + 主题切换 + Access 用户/登出)
 │       │   ├── confirm-dialog.tsx  # 破坏性操作二次确认
 │       │   └── toaster.tsx    # 页内 toast
-│       └── lib/               # api.ts(端点封装)/ session.tsx(会话门卫)/ sse.ts / theme.ts
+│       └── lib/               # api.ts(端点封装)/ sse.ts / theme.ts / math.ts(KaTeX 按需渲染)
 └── src/                       # Worker(纯 JSON API)
     ├── index.ts               # 入口:export default { fetch, scheduled }
     ├── app.tsx                # Hono 实例、中间件、/api 挂载、静态资源回退
@@ -161,14 +158,12 @@ jobs
 
 ## 6. HTTP 接口
 
-所有业务端点都在 `/api/*` 下,收发 JSON;未登录返回 401 `{error}`,POST 校验 `Origin` 头(配合 SameSite=Lax cookie 防 CSRF)。其余路径走静态资源(SPA 回退)。
+所有业务端点都在 `/api/*` 下,收发 JSON;Access 验签失败返回 403 `{error}`,POST 另外校验 `Origin` 头(防借 Access cookie 发起的跨站提交)。其余路径走静态资源(SPA 回退)。
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | `/api/session` | 公开。`{initialized, authenticated}`,前端据此决定渲染 setup/login/应用 |
-| POST | `/api/setup` | 初始化:`{password}` 设置管理员密码;完成后该路由永久 409 |
-| POST | `/api/login` / `/api/logout` | 密码登录(失败 10 次锁 5 分钟)/ 退出(清 cookie) |
-| GET | `/api/articles` | 文章列表:`?filter=unread\|all\|starred\|history&feed=<id>&q=<关键词>&cursor=<id>`;返回 `{items, nextCursor, resultCount, unreadTotal, feeds}`;history 按已读时刻倒序,按源查看按源内顺序(id 升序) |
+| GET | `/api/me` | 当前 Access 用户:`{email, serviceToken, accessLogoutUrl}`(顶栏显示与登出入口) |
+| GET | `/api/articles` | 文章列表:`?filter=unread\|all\|starred\|history&feed=<id>&q=<关键词>&cursor=<id>`;返回 `{items, nextCursor, resultCount, unreadTotal, feeds}`;history 按已读时刻倒序,其余按发布时间倒序(游标 `publishedAt,id`) |
 | GET | `/api/articles/:id` | 文章详情:正文块 + 双语译文 + AI 状态;**打开即标已读** |
 | POST | `/api/articles/:id/read\|unread\|star\|unstar` | 单篇状态切换(JSON) |
 | POST | `/api/articles/read-all` | 全部标为已读,`{feedId?}` 限定作用域;不写 read_at(不进浏览历史) |
@@ -181,7 +176,6 @@ jobs
 | POST | `/api/refresh` | 立即刷新全部源:置到期 + 入队 + 内联执行 3 个 job |
 | GET | `/api/unread` | 未读总数与按源分布(刷新时的轮询端点) |
 | GET/PUT | `/api/settings` | 读取/保存 AI 配置与保留天数 |
-| POST | `/api/settings/password` | 修改密码(轮换 session_secret,全端下线) |
 | POST | `/api/settings/test-ai` | AI 连通性测试(用表单当前值,Key 留空用已保存 Key) |
 | GET | `/healthz` | 存活检查 + jobs 积压数 |
 
@@ -252,30 +246,6 @@ sequenceDiagram
 - **语言检测**(`lang.ts`):CJK 字符占比 > 30% 判为中文,不提供翻译按钮;摘要不受语言限制。
 - **失败**:`*_state='error'` + 错误信息,文章页显示重试按钮;429/5xx 依赖 job 退避自动重试。
 
-### 7.5 手动刷新
-
-`POST /api/refresh`:所有源 `next_fetch_at=now` → 入队 → **内联跑一次 tick**(约几秒,用户刷新页面即可看到首批新文章),其余 tick 由后续每分钟调度自然消化。前端轮询列表未读数,变化后提示。
-
-### 7.6 数据清理(每日 cron `30 3 * * *`)
-
-```sql
-DELETE FROM articles
-WHERE is_starred = 0 AND is_read = 1
-  AND created_at < unixepoch() - retention_days * 86400;
-```
-
-单条索引扫描,星标永久保留(与需求一致)。删除源时文章随 `ON DELETE CASCADE` 清除,相关 pending job 一并入队清理(执行时发现文章不存在即标记 done)。
-
-### 7.7 认证与会话(SPA)
-
-- **初始化**:前端引导先查公开端点 `GET /api/session`,`initialized=false` 时渲染 `/setup` 页面;`POST /api/setup` 设置密码后该端点永久 409。
-- **密码**:PBKDF2-SHA256,100k 轮,随机 16B 盐,Web Crypto 实现。
-- **会话**:无状态 cookie `session = base64url(expiry + "." + HMAC-SHA256(session_secret, expiry))`,HttpOnly + SameSite=Lax,30 天;**Secure 按请求协议自动加**(HTTPS 时带,HTTP 时不带——否则 http 访问的浏览器会拒收 cookie 导致"登录成功却不生效",手机端常见)。改密码时轮换 `session_secret` 即全端下线。
-- **前端门卫**:`SessionProvider`(`lib/session.tsx`)显式持有会话状态,登录/登出/初始化后调用 `reload()` 切换界面——不依赖查询缓存失效机制(曾因此出现"退出后回不到登录页"的 bug)。
-- **登录限速**:连续失败 10 次锁 5 分钟(计数存 settings,防爆破)。
-- **CSRF**:SameSite=Lax + 所有 POST 校验 `Origin` 头同源,不引入额外 token。
-- **主题**:只有浅色/深色两态(顶栏按钮切换),存 localStorage。首次访问无记录时按系统偏好定初值并立即写入 localStorage,此后不再跟随系统(后续也是切一次记一次);`index.html` 内联脚本在首屏渲染前挂载 `dark` 类防闪烁。
-
 ### 7.5 数学公式(LaTeX)
 
 入库顺序为 `normalizeMath(原始 HTML)` → `sanitizeHtml`(`fetch_feed` 与 `extract_article` 都走这条链路)。归一化把各种公式写法统一成**纯文本定界符**后再入库:
@@ -292,11 +262,38 @@ WHERE is_starred = 0 AND is_read = 1
 
 前端 `frontend/src/lib/math.ts` 在文章页渲染后用 KaTeX 把文本节点里的 `$…$`(行内)与独占一行的 `$$…$$`(块级)替换成公式节点:`katex` 与 `katex.min.css` 都是**按需动态 import**,无公式的文章不加载(JS ~260KB/CSS 30KB + 字体只在首次出现公式时拉取,且长期缓存)。`code/pre/a` 内的 `$` 一律不动。译文段落在读库时就已带定界符,因此双语对照两侧公式同时渲染。
 
+### 7.6 手动刷新
+
+`POST /api/refresh`:所有源 `next_fetch_at=now` → 入队 → **内联跑一次 tick**(约几秒,用户刷新页面即可看到首批新文章),其余 tick 由后续每分钟调度自然消化。前端轮询列表未读数,变化后提示。
+
+### 7.7 数据清理(每日 cron `30 3 * * *`)
+
+```sql
+DELETE FROM articles
+WHERE is_starred = 0 AND is_read = 1
+  AND created_at < unixepoch() - retention_days * 86400;
+```
+
+单条索引扫描,星标永久保留(与需求一致)。删除源时文章随 `ON DELETE CASCADE` 清除,相关 pending job 一并入队清理(执行时发现文章不存在即标记 done)。
+
+### 7.8 鉴权(Cloudflare Access)
+
+应用内不再有密码、会话表与登录页:身份由 **Cloudflare Access**(Zero Trust)提供。
+
+- **边缘拦截**:Access 应用(`Self-hosted`,域名 = 阅读器域名)配一条策略(本人邮箱),未登录者连 Worker 都到不了。会话时长 30 天,过期后重新走 Access 登录。
+- **Worker 验签**:每个请求校验 `Cf-Access-Jwt-Assertion`(`lib/access.ts`,jose):RS256 签名(公钥来自 `https://<team>.cloudflareaccess.com/cdn-cgi/access/certs`,按 kid 缓存)、`iss` = 团队域名、`aud` = 本应用 AUD、`exp/nbf`。缺 token 或验签失败一律 403。
+- **为什么不用 `ctx.access`**:本 Worker 带 Static Assets,请求会经过内部 router Worker,`ctx.access` 不会传下来(官方文档的 ctx.access limitations),所以自己验 JWT。
+- **配置**:`wrangler.toml` 的 `[vars]` 放 `ACCESS_TEAM_DOMAIN` 与 `ACCESS_AUD`(都非机密);`ACCESS_AUD` 缺失视为本地开发直接放行,**生产必须配置**。
+- **本地开发**:`wrangler dev` 不经过 Access 网关,用 `.dev.vars` 的 `ACCESS_DEV_BYPASS=1` 跳过验签(该文件已被 gitignore)。
+- **前端**:无门卫,`App.tsx` 只剩路由;顶栏 `GET /api/me` 显示当前邮箱,「退出」指向 Access 的 `/cdn-cgi/access/logout`。
+- **CSRF**:Access 的 `CF_Authorization` cookie 是 SameSite=None,因此保留所有 POST 的 `Origin` 同源校验,不引入额外 token。
+
 ## 8. 安全设计
 
 - **HTML 消毒**:所有入库正文过白名单 sanitizer(`sanitize.ts`,自研约百行,零依赖),这是渲染用户不可控的 feed 内容的唯一防线;摘要与译文同样按纯文本/受控标签渲染。
 - **AI Key 静态加密**:设置 `ENCRYPTION_KEY` secret 后 AES-GCM 加密存 D1;未设置时明文存储并在设置页明示风险。
-- **抓取防护**:超时(AbortController,15s)+ 5MB 上限 + 重定向次数受限;仅登录用户可添加源,SSRF 面收敛为"自己投喂自己的 Worker"。
+- **鉴权**:Cloudflare Access 在边缘拦人 + Worker 内 JWT 验签(签名/iss/aud/过期),绕过 Access 直连 Worker 会 403;应用本身不存任何密码或会话。
+- **抓取防护**:超时(AbortController,15s)+ 5MB 上限 + 重定向次数受限;仅通过 Access 的用户可添加源,SSRF 面收敛为"自己投喂自己的 Worker"。
 - **AI 响应处理**:译文以 JSON 解析后重建 HTML,模型输出永不直接拼接进页面。
 
 ## 9. 错误处理与可观测性
@@ -327,6 +324,10 @@ crons = ["* * * * *", "30 3 * * *"]
 directory = "./frontend/dist"          # Vite 构建产物
 binding = "ASSETS"
 not_found_handling = "single-page-application"
+
+[vars]                                 # Cloudflare Access 应用信息(非机密)
+ACCESS_TEAM_DOMAIN = "https://<team>.cloudflareaccess.com"
+ACCESS_AUD = "<Application Audience Tag>"
 ```
 
 可选 secret:`ENCRYPTION_KEY`(32B 随机串,启用 AI Key 加密)。
@@ -339,17 +340,19 @@ pnpm exec wrangler d1 create tiny-feedreader      # 回填 database_id
 pnpm exec drizzle-kit generate                    # 生成 migrations/
 pnpm db:migrate:remote                            # 有新迁移时先迁移
 pnpm deploy                                       # 自动构建前端 + 部署 Worker
-# 打开站点 → /setup 设置密码 → /settings 配 AI
+# 先在 Zero Trust 建好 self-hosted Access 应用,把 AUD 填进 [vars]
+# 打开站点 → 过 Access 登录 → /settings 配 AI
 ```
 
 本地开发(两个终端,或先 `pnpm build:web` 再只跑 wrangler):
 
 ```bash
+cp .dev.vars.example .dev.vars   # ACCESS_DEV_BYPASS=1:本地不经过 Access,跳过验签
 pnpm dev        # 终端 1:wrangler dev(8787,本地 D1)
 pnpm dev:web    # 终端 2:Vite 热更新(5173,/api 代理到 8787)
 ```
 
-**本地 dev 两个已知差异**:① cron 不会自动触发——手动 AI/抓取能跑(端点会 waitUntil 内联执行),但队列积压需要再点一次"刷新/抓取"来消化;② 若用非 localhost 地址手机访问,注意 http 下 cookie 不带 Secure 属正常。
+**本地 dev 两个已知差异**:① cron 不会自动触发——手动 AI/抓取能跑(端点会 waitUntil 内联执行),但队列积压需要再点一次"刷新/抓取"来消化;② 本地无 Access 网关,靠 `.dev.vars` 的 `ACCESS_DEV_BYPASS=1` 放行(未设置且未配 AUD 时同样放行)。
 
 可选 GitHub Actions + `wrangler-action` 在 push 到 main 时自动部署(记得先跑 `pnpm build:web`)。
 
@@ -359,7 +362,7 @@ Worker 之间通过公网 URL 互相抓取时,如果双方都在**同一账号�
 
 ## 11. 测试策略
 
-- **单测**(vitest,Node 环境):feedparse 归一化(RSS/Atom/RDF 样本)、sanitize 白名单、math 归一化(MathML/script/定界符/代码块例外)、前端公式渲染(linkedom + mock KaTeX)、auth 的 PBKDF2/HMAC、lang 检测、AI 分块对齐的 JSON 解析容错。
+- **单测**(vitest,Node 环境):feedparse 归一化(RSS/Atom/RDF 样本)、sanitize 白名单、math 归一化(MathML/script/定界符/代码块例外)、前端公式渲染(linkedom + mock KaTeX)、Access JWT 验签(jose 本地密钥集:签名/iss/aud/过期/Service Token)、lang 检测、AI 分块对齐的 JSON 解析容错。
 - **本地集成**:`wrangler dev` + 本地 D1,用固定 fixture feed 走完 tick → 抓取 → 提取 → AI(mock LLM 端点,用本地 worker 模拟 OpenAI 接口)全链路。
 - 手动验收清单对照 REQUIREMENTS.md 逐条过。
 

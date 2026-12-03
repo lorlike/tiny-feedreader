@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { parseCookies, verifySessionValue } from "./lib/auth";
+import { AccessError, accessConfig, accessTokenFromRequest, verifyAccessJwt } from "./lib/access";
 import { createDb } from "./lib/db";
 import { loadSettings } from "./lib/settings";
 import type { App } from "./types";
@@ -8,17 +8,30 @@ import { apiRoutes } from "./routes/api";
 export const app = new Hono<App>();
 
 /**
- * 全局中间件:初始化检查 → CSRF(Origin 校验)→ 会话。
+ * 全局中间件:Cloudflare Access 鉴权 → CSRF(Origin 校验)→ 站点设置。
  * SPA 架构:所有页面由前端路由承担,Worker 只提供 /api/* JSON 与静态资源回退。
  */
 app.use("*", async (c, next) => {
   const path = c.req.path;
   if (path === "/healthz") return next();
 
-  const row = await loadSettings(createDb(c.env));
-  c.set("settingsRow", row);
+  // 鉴权:请求已过 Access 网关,这里验签确认它确实来自本团队的 Access
+  const cfg = accessConfig(c.env);
+  if (!cfg) {
+    // 未配置 Access(仅本地开发):显式放行,生产必须设置 ACCESS_TEAM_DOMAIN + ACCESS_AUD
+    c.set("identity", { email: "dev@localhost", sub: "dev", serviceToken: false });
+  } else {
+    const token = accessTokenFromRequest(c.req.raw);
+    if (!token) return c.json({ error: "未通过 Cloudflare Access 鉴权" }, 403);
+    try {
+      c.set("identity", await verifyAccessJwt(token, cfg));
+    } catch (e) {
+      if (e instanceof AccessError) return c.json({ error: e.message }, 403);
+      throw e;
+    }
+  }
 
-  // POST 统一校验 Origin,配合 SameSite=Lax 防 CSRF
+  // POST 统一校验 Origin,防跨站提交(借 Access cookie 发起的 CSRF)
   if (c.req.method === "POST") {
     const origin = c.req.header("origin");
     if (origin && new URL(origin).host !== c.req.header("host")) {
@@ -26,20 +39,7 @@ app.use("*", async (c, next) => {
     }
   }
 
-  const initialized = Boolean(row?.passwordHash && row.sessionSecret);
-  const publicPaths = ["/api/session", "/api/setup", "/api/login"];
-
-  if (!initialized) {
-    if (publicPaths.includes(path)) return next();
-    return c.json({ error: "未完成初始化" }, 401);
-  }
-  if (publicPaths.includes(path)) return next();
-
-  const cookies = parseCookies(c.req.header("cookie"));
-  const authenticated = row?.sessionSecret
-    ? await verifySessionValue(row.sessionSecret, cookies.session)
-    : false;
-  if (!authenticated) return c.json({ error: "未登录" }, 401);
+  c.set("settingsRow", await loadSettings(createDb(c.env)));
   return next();
 });
 

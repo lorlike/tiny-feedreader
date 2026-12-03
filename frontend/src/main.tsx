@@ -4,7 +4,6 @@ import { BrowserRouter } from "react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 import { ToasterProvider } from "./components/toaster";
-import { SessionProvider } from "./lib/session";
 import { initTheme } from "./lib/theme";
 import "./index.css";
 
@@ -17,13 +16,11 @@ const queryClient = new QueryClient({
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <SessionProvider>
-        <ToasterProvider>
-          <BrowserRouter>
-            <App />
-          </BrowserRouter>
-        </ToasterProvider>
-      </SessionProvider>
+      <ToasterProvider>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </ToasterProvider>
     </QueryClientProvider>
   </StrictMode>,
 );

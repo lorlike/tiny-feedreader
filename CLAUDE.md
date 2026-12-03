@@ -30,7 +30,7 @@ pnpm deploy           # = build:web + wrangler deploy
 - **手动 AI = SSE 流式直连**(`/api/articles/:id/{summarize,translate}/stream`),自动(按源开关)= 任务队列;两条路径共用提示词/分块,结果都落库(`ai_summary` / `translated_blocks` 与正文块对齐)。
 - **搜索** = 标题+正文 LIKE(`%`/`_` 已转义),无 FTS。
 - **数学公式** = 入库前 `normalizeMath` 把 MathML/`math/tex` script/公式图片/`\[…\]`/HTML 转义统一成 `$…$`、`$$…$$` 明文;前端 KaTeX 动态 import(无公式不下载 JS/CSS)。
-- **认证** = 无状态 HMAC cookie(Secure 按请求协议自动加);前端门卫是 `SessionProvider`(`frontend/src/lib/session.tsx`),登录/登出后调 `reload()`。
+- **鉴权** = Cloudflare Access 边缘拦人 + Worker 内 jose 验签(`src/lib/access.ts`,校验 `Cf-Access-Jwt-Assertion` 的签名/iss/aud/exp);应用内**没有**密码、会话表、登录页。前端 `App.tsx` 只剩路由,顶栏用 `GET /api/me` 显示邮箱,「退出」指向 Access 的 `/cdn-cgi/access/logout`。配置在 `wrangler.toml` 的 `[vars]`(`ACCESS_TEAM_DOMAIN`/`ACCESS_AUD`),本地靠 `.dev.vars` 的 `ACCESS_DEV_BYPASS=1` 放行。
 - **静态资源** = Workers Assets 指向 `frontend/dist`,not_found_handling 为 SPA 回退;改前端代码后需重新 build:web(wrangler 不热更 dist)。
 
 ## 必须遵守的约定
@@ -47,10 +47,11 @@ pnpm deploy           # = build:web + wrangler deploy
 
 - **wrangler dev 下 cron 不触发**:队列积压时,再点一次"立即刷新/抓取"(端点会内联 executeJobs)即可消化。
 - **同账号 workers.dev 域名互访会被 Cloudflare 拦**(1042):自建源请绑自定义域名,或用 Service Binding。
-- **手机 http 访问时 cookie 不带 Secure** 属预期(requestIsSecure 按协议判定),否则浏览器拒收导致"登录成功却不生效"。
+- **`ctx.access` 在本项目不可用**:Worker 带 Static Assets,请求经内部 router Worker,Access 不会把 `ctx.access` 传下来,必须自己验 JWT。
+- **`ACCESS_AUD` 未配置 = 直接放行**(本地开发用),生产漏配等于裸奔,部署后务必确认 `/api/me` 会 403 无 token 请求。
 - pnpm 11 的构建脚本审批在 `pnpm-workspace.yaml`(`allowBuilds`);沙箱里 `pkill` 不可用,用 `kill -9 <pid>`。
 
 ## 当前状态(2026-09)
 
-已完成:多源订阅(分片续跑)、全文提取、SSE 流式 AI 摘要/翻译、AI 连通性测试、搜索、收藏、浏览历史、全部标已读、主题切换(浅/深,首次按系统偏好初始化)、单用户密码登录。
+已完成:多源订阅(分片续跑)、全文提取、SSE 流式 AI 摘要/翻译、AI 连通性测试、搜索、收藏、浏览历史、全部标已读、主题切换(浅/深,首次按系统偏好初始化)、Cloudflare Access 鉴权(无应用内登录)。
 未做(演进清单):OPML 导入导出、键盘快捷键、FTS5 搜索、AI 多模型按源指定。

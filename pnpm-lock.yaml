@@ -38,6 +38,9 @@ importers:
       hono:
         specifier: ^4.13.6
         version: 4.13.6
+      jose:
+        specifier: ^6.2.19
+        version: 6.2.19
       katex:
         specifier: ^0.19.1
         version: 0.19.1
@@ -1830,6 +1833,9 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
+  jose@6.2.19:
+    resolution: {integrity: sha512-NnThKzdK4dJTUQOBoMB0bF3Xmw4EtbFTo4xzeLaoBwcuOdBVDQcKB3/86DUTWjVMXkZOdaqZVo2OU6DllhS+9Q==}
+
   katex@0.19.1:
     resolution: {integrity: sha512-jG8uKntjSEcm2EpQOh0XturpPuuC9r3Sq5HLHdsFdWZT27E672SF19QEi+of0/YeOy15lDgRhKvr5614uRrEfA==}
     hasBin: true
@@ -3491,6 +3497,8 @@ snapshots:
   is-unsafe@2.0.2: {}
 
   jiti@2.7.0: {}
+
+  jose@6.2.19: {}
 
   katex@0.19.1:
     dependencies:

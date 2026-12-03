@@ -21,3 +21,9 @@ crons = ["* * * * *", "30 3 * * *"]
 
 [observability]
 enabled = true
+
+# Cloudflare Access:请求在边缘就被拦住,Worker 内再验签作为第二道防线
+# AUD 来自 Zero Trust > Access controls > Applications > tiny-feedreader
+[vars]
+ACCESS_TEAM_DOMAIN = "https://lorlike.cloudflareaccess.com"
+ACCESS_AUD = "a8e66cff46f12bcec117905d0b7b46ff77ead18c3e3ec3f3cab97d1e2c670858"
