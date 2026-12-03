@@ -18,8 +18,6 @@ export function SettingsPage() {
   const [aiApiKey, setAiApiKey] = React.useState("");
   const [aiModel, setAiModel] = React.useState("");
   const [retentionDays, setRetentionDays] = React.useState("90");
-  /** 模型名以 @cf/ 开头 = 走 Workers AI 绑定,不需要 Base URL / API Key */
-  const workersAiModel = aiModel.trim().startsWith("@cf/");
   const [testResult, setTestResult] = React.useState<{ ok: boolean; text: string } | null>(null);
   const [testing, setTesting] = React.useState(false);
 
@@ -99,35 +97,23 @@ export function SettingsPage() {
               }}
             >
               <Label className="grid gap-1.5">
-                模型
-                <Input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="@cf/google/gemma-4-26b-a4b-it" />
-                <span className="text-xs text-muted-foreground">
-                  {workersAiModel
-                    ? "Workers AI 模型:走账号内的 AI 绑定,不需要 Base URL 与 API Key。"
-                    : "填 @cf/… 用 Cloudflare Workers AI;填其它模型名则走下方 Base URL 的 OpenAI 兼容接口。"}
-                  {!settings.workersAiEnabled && workersAiModel && (
-                    <span className="text-destructive"> 当前部署未绑定 AI(wrangler.toml 缺 [ai])。</span>
-                  )}
-                </span>
+                Base URL
+                <Input value={aiBaseUrl} onChange={(e) => setAiBaseUrl(e.target.value)} placeholder="https://api.deepseek.com/v1" />
               </Label>
-              {!workersAiModel && (
-                <>
-                  <Label className="grid gap-1.5">
-                    Base URL
-                    <Input value={aiBaseUrl} onChange={(e) => setAiBaseUrl(e.target.value)} placeholder="https://api.deepseek.com/v1" />
-                  </Label>
-                  <Label className="grid gap-1.5">
-                    API Key {settings.hasApiKey && <span className="text-xs text-muted-foreground">(已保存,留空则不修改)</span>}
-                    <Input
-                      type="password"
-                      value={aiApiKey}
-                      onChange={(e) => setAiApiKey(e.target.value)}
-                      placeholder={settings.hasApiKey ? "●●●●●●●●" : "sk-..."}
-                      autoComplete="off"
-                    />
-                  </Label>
-                </>
-              )}
+              <Label className="grid gap-1.5">
+                API Key {settings.hasApiKey && <span className="text-xs text-muted-foreground">(已保存,留空则不修改)</span>}
+                <Input
+                  type="password"
+                  value={aiApiKey}
+                  onChange={(e) => setAiApiKey(e.target.value)}
+                  placeholder={settings.hasApiKey ? "●●●●●●●●" : "sk-..."}
+                  autoComplete="off"
+                />
+              </Label>
+              <Label className="grid gap-1.5">
+                模型
+                <Input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="deepseek-chat" />
+              </Label>
 
               <div className="flex items-center gap-3">
                 <Button type="button" variant="outline" size="sm" onClick={runTest} disabled={testing}>

@@ -3,6 +3,7 @@ import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { articles, feeds, jobs, settings } from "../../schema";
 import {
+  chat,
   chatStream,
   chunkBlocks,
   contentBlocks,
@@ -14,7 +15,7 @@ import {
 import { accessConfig, accessLogoutUrl } from "../lib/access";
 import { encryptText } from "../lib/crypto";
 import { createDb } from "../lib/db";
-import { aiConfig, isWorkersAiModel } from "../lib/settings";
+import { aiConfig } from "../lib/settings";
 import { unix, type App } from "../types";
 import { enqueueJob, enqueueDueFeeds, executeJobs } from "../jobs/runner";
 
@@ -86,7 +87,7 @@ async function requestAi(c: Context<App>, task: "summary" | "translate") {
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
 
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
   if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
 
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
@@ -133,7 +134,7 @@ apiRoutes.get("/articles/:id", async (c) => {
     article.readAt = unix();
   }
 
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
   let translations: (string | null)[] = [];
   try {
     translations = article.translatedBlocks ? (JSON.parse(article.translatedBlocks) as (string | null)[]) : [];
@@ -169,7 +170,7 @@ apiRoutes.post("/articles/:id/summarize/stream", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
   if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
   if (!article) return c.json({ error: "文章不存在" }, 404);
@@ -196,7 +197,7 @@ apiRoutes.post("/articles/:id/translate/stream", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI);
+  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
   if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
   if (!article) return c.json({ error: "文章不存在" }, 404);
@@ -250,30 +251,25 @@ apiRoutes.post("/settings/test-ai", async (c) => {
   const baseUrl = typeof body.ai_base_url === "string" ? body.ai_base_url.trim() : "";
   const model = typeof body.ai_model === "string" ? body.ai_model.trim() : "";
   let apiKey = typeof body.ai_api_key === "string" ? body.ai_api_key.trim() : "";
-  const workersAi = isWorkersAiModel(model);
 
-  if (!workersAi && !apiKey) {
+  if (!apiKey) {
     const db = createDb(c.env);
-    const saved = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI);
+    const saved = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY);
     if (saved) apiKey = saved.apiKey;
   }
-  if (!model) return c.json({ error: "模型不能为空" }, 400);
-  if (workersAi && !c.env.AI) return c.json({ error: "当前部署未绑定 Workers AI(wrangler.toml 缺 [ai]) " }, 400);
-  if (!workersAi && (!baseUrl || !apiKey)) {
+  if (!baseUrl || !model || !apiKey) {
     return c.json({ error: "Base URL 和模型不能为空;API Key 未填时需已有保存的 Key" }, 400);
   }
 
   const started = Date.now();
   try {
-    // 测试连接也走流式:和真实调用同一条链路,顺带验证流式通路
-    const reply = await chatStream(
-      { baseUrl, apiKey, model, workersAi: c.env.AI },
+    const reply = await chat(
+      { baseUrl, apiKey, model },
       [
         { role: "system", content: "You are a connectivity test." },
         { role: "user", content: "请只回复两个字:正常" },
       ],
-      () => {},
-      60_000,
+      30_000,
     );
     return c.json({ ok: true, message: `连接成功 · ${model} · ${Date.now() - started}ms · 回复:${reply.slice(0, 40)}` });
   } catch (e) {
@@ -537,8 +533,6 @@ apiRoutes.get("/settings", (c) => {
     hasApiKey: Boolean(row?.aiApiKeyEnc),
     retentionDays: row?.retentionDays ?? 90,
     encryptionEnabled: Boolean(c.env.ENCRYPTION_KEY),
-    // 部署是否绑定了 Workers AI(模型名 @cf/… 时用它,无需 Base URL / Key)
-    workersAiEnabled: Boolean(c.env.AI),
   });
 });
 

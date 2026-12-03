@@ -14,7 +14,7 @@ export async function handleAiArticle(env: Env, { articleId, task }: { articleId
   if (!article) return; // 文章已被删除
 
   const settingsRow = await loadSettings(db);
-  const cfg = await aiConfig(db, settingsRow, env.ENCRYPTION_KEY, env.AI);
+  const cfg = await aiConfig(db, settingsRow, env.ENCRYPTION_KEY);
   if (!cfg) {
     await setState(db, articleId, task, "error");
     return;

@@ -22,11 +22,6 @@ crons = ["* * * * *", "30 3 * * *"]
 [observability]
 enabled = true
 
-# Cloudflare Workers AI:模型名以 @cf/ 开头时走这个 binding(无需 Base URL / API Key)
-[ai]
-binding = "AI"
-remote = true   # AI 绑定始终访问远程资源,wrangler dev 下也走真实 API
-
 # Cloudflare Access:请求在边缘就被拦住,Worker 内再验签作为第二道防线
 # AUD 来自 Zero Trust > Access controls > Applications > tiny-feedreader
 [vars]

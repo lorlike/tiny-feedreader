@@ -69,8 +69,6 @@ export type Settings = {
   hasApiKey: boolean;
   retentionDays: number;
   encryptionEnabled: boolean;
-  /** 部署已绑定 Workers AI:模型名填 @cf/… 即可用,无需 Base URL / Key */
-  workersAiEnabled: boolean;
 };
 
 export class ApiError extends Error {
