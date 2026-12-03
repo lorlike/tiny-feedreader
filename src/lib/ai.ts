@@ -131,10 +131,28 @@ function parseFragment(html: string) {
   return parseHTML(`<!doctype html><html><head></head><body>${html}</body></html>`);
 }
 
-/** 提取纯文本 */
+/** 提取纯文本(数学节点已在入库前由 normalizeMath 归一为 $…$ 文本,会原样进入文本) */
 export function htmlToText(html: string): string {
   const { document } = parseFragment(html);
   return (document.body?.textContent ?? "").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * 正文顶层块。先看直接子元素,若没有可用块(正文被单个 div 包着一层),
+ * 再降级看孙节点,避免整篇正文变成一块。
+ * (linkedom 的类型声明都是值而非类型,这里用 inferred 的局部类型)
+ */
+function blockElements(document: ReturnType<typeof parseFragment>["document"]) {
+  const body = document.body;
+  if (!body) return [];
+  const tops = [...body.children].filter((el) => (el.textContent ?? "").trim() !== "");
+  if (tops.length > 0) return tops;
+  const inner = [];
+  for (const el of body.children) {
+    const kids = [...el.children].filter((k) => (k.textContent ?? "").trim() !== "");
+    if (kids.length > 0) inner.push(...kids);
+  }
+  return inner.length > 0 ? inner : [];
 }
 
 /**
@@ -143,11 +161,10 @@ export function htmlToText(html: string): string {
  */
 export function contentBlocks(contentHtml: string): { html: string; text: string }[] {
   const { document } = parseFragment(contentHtml);
-  const blocks: { html: string; text: string }[] = [];
-  for (const el of document.body?.children ?? []) {
-    const t = (el.textContent ?? "").replace(/\s+/g, " ").trim();
-    if (t) blocks.push({ html: el.outerHTML, text: t });
-  }
+  const blocks = blockElements(document).map((el) => ({
+    html: el.outerHTML,
+    text: (el.textContent ?? "").replace(/\s+/g, " ").trim(),
+  }));
   if (blocks.length === 0) {
     const t = htmlToText(contentHtml);
     if (t) blocks.push({ html: contentHtml, text: t });
