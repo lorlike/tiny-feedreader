@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { articles, feeds, jobs, settings } from "../../schema";
@@ -379,6 +379,8 @@ apiRoutes.post("/logout", (c) => {
 /* ---------- 文章列表(SPA)---------- */
 
 const feedTitleSql = sql<string>`coalesce(${feeds.titleOverride}, ${feeds.title})`;
+/** 每个源最新一条文章的发布时间(无文章为 0) */
+const feedLatestPublishedSql = sql<number>`coalesce((select max(${articles.publishedAt}) from ${articles} where ${articles.feedId} = ${feeds.id}), 0)`;
 
 apiRoutes.get("/articles", async (c) => {
   const db = createDb(c.env);
@@ -389,7 +391,7 @@ apiRoutes.get("/articles", async (c) => {
   const feedRows = await db
     .select({ id: feeds.id, title: feedTitleSql })
     .from(feeds)
-    .orderBy(desc(feeds.createdAt), desc(feeds.id));
+    .orderBy(desc(feedLatestPublishedSql), desc(feeds.id));
   const unreadRows = await db
     .select({ feedId: articles.feedId, count: sql<number>`count(*)` })
     .from(articles)
@@ -398,7 +400,7 @@ apiRoutes.get("/articles", async (c) => {
   const unreadByFeed = new Map(unreadRows.map((r) => [r.feedId, Number(r.count)]));
   const unreadTotal = unreadRows.reduce((sum, r) => sum + Number(r.count), 0);
 
-  // history:按已读时刻倒序;按源:源内顺序(id 升序);全局:发布时间倒序
+  // history:按已读时刻倒序;按源/全局:发布时间(pubDate)倒序
   const conds = [];
   let mode: "history" | "feed" | "global" = "global";
   if (filter === "unread") conds.push(eq(articles.isRead, false));
@@ -454,15 +456,21 @@ apiRoutes.get("/articles", async (c) => {
     const last = rows[PAGE_SIZE - 1];
     if (hasMore && last) nextCursor = `${last.readAt},${last.id}`;
   } else if (mode === "feed") {
-    const cursor = Number(c.req.query("cursor"));
-    if (Number.isInteger(cursor) && cursor > 0) conds.push(gt(articles.id, cursor));
+    // 源内也按 pubDate 倒序(与全局一致),游标为 publishedAt,id
+    const cursorParam = c.req.query("cursor");
+    if (cursorParam) {
+      const [cp, ci] = cursorParam.split(",").map(Number);
+      if (Number.isInteger(cp) && Number.isInteger(ci)) {
+        conds.push(or(lt(articles.publishedAt, cp), and(eq(articles.publishedAt, cp), lt(articles.id, ci))));
+      }
+    }
     rows = await baseQuery
       .where(conds.length > 0 ? and(...conds) : undefined)
-      .orderBy(asc(articles.id))
+      .orderBy(desc(articles.publishedAt), desc(articles.id))
       .limit(PAGE_SIZE + 1);
     const hasMore = rows.length > PAGE_SIZE;
     const last = rows[PAGE_SIZE - 1];
-    if (hasMore && last) nextCursor = String(last.id);
+    if (hasMore && last) nextCursor = `${last.publishedAt},${last.id}`;
   } else {
     const cursorParam = c.req.query("cursor");
     if (cursorParam) {
@@ -493,11 +501,11 @@ apiRoutes.get("/articles", async (c) => {
 
 apiRoutes.get("/feeds", async (c) => {
   const db = createDb(c.env);
-  // 按添加时间倒序:最新添加的源排最前
+  // 按源内条目的最新发布时间倒序:pubDate 最新的源排最前
   const rows = await db
     .select()
     .from(feeds)
-    .orderBy(desc(feeds.createdAt), desc(feeds.id));
+    .orderBy(desc(feedLatestPublishedSql), desc(feeds.id));
   const unreadRows = await db
     .select({ feedId: articles.feedId, count: sql<number>`count(*)` })
     .from(articles)
