@@ -132,6 +132,10 @@ async function workersAiChatStream(
   return full.trim();
 }
 
+/**
+ * 非流式调用。业务代码统一走 chatStream(后台任务也不转发增量),这里保留为
+ * 简单原语:单测直接验证两种返回形状,也方便将来做一次性调用。
+ */
 export async function chat(cfg: AiConfig, messages: ChatMessage[], timeoutMs = 120_000): Promise<string> {
   if (isWorkersAiModel(cfg.model)) return workersAiChat(cfg, messages, timeoutMs);
 
@@ -229,8 +233,9 @@ export function summaryMessages(title: string, plainText: string): ChatMessage[]
   ];
 }
 
+/** 后台任务也走流式实现:与手动路径共用同一条链路,只是不转发增量 */
 export async function summarize(cfg: AiConfig, title: string, plainText: string): Promise<string> {
-  return chat(cfg, summaryMessages(title, plainText));
+  return chatStream(cfg, summaryMessages(title, plainText), () => {});
 }
 
 /* ---------------- 正文分块(翻译与双语渲染共用,保证对齐) ---------------- */
@@ -311,10 +316,14 @@ const TRANSLATE_SYSTEM =
 /** 翻译一组块(下标),返回与传入下标对齐的译文;解析失败的块为 null */
 export async function translateGroup(cfg: AiConfig, blocks: string[], indexes: number[]): Promise<(string | null)[]> {
   const payload = indexes.map((i) => `${i + 1}. ${blocks[i]}`).join("\n\n");
-  const raw = await chat(cfg, [
-    { role: "system", content: TRANSLATE_SYSTEM },
-    { role: "user", content: payload },
-  ]);
+  const raw = await chatStream(
+    cfg,
+    [
+      { role: "system", content: TRANSLATE_SYSTEM },
+      { role: "user", content: payload },
+    ],
+    () => {},
+  );
   const parsed = parseTranslationList(raw, indexes.length);
   return parsed;
 }
