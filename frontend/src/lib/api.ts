@@ -4,6 +4,8 @@ import type {
   ArticleListResult,
   Feed,
   Identity,
+  ProviderInput,
+  ProvidersResult,
   Settings,
 } from "./types";
 
@@ -157,15 +159,33 @@ export function getSettings() {
   return api<Settings>("/api/settings");
 }
 
-export function saveSettings(patch: {
-  aiBaseUrl: string;
-  aiApiKey?: string;
-  aiModel: string;
-  retentionDays: number;
-}) {
+export function saveSettings(patch: { retentionDays: number }) {
   return api<{ ok: true }>("/api/settings", { method: "PUT", json: patch });
 }
 
-export function testAi(payload: { ai_base_url: string; ai_api_key: string; ai_model: string }) {
-  return api<{ ok: true; message: string }>("/api/settings/test-ai", { method: "POST", json: payload });
+/* ---------------- AI 提供商 ---------------- */
+
+export function listProviders() {
+  return api<ProvidersResult>("/api/providers");
+}
+
+export function createProvider(input: ProviderInput) {
+  return api<{ provider: unknown }>("/api/providers", { method: "POST", json: input });
+}
+
+export function updateProvider(id: number, input: ProviderInput) {
+  return api<{ provider: unknown }>(`/api/providers/${id}`, { method: "PATCH", json: input });
+}
+
+export function deleteProvider(id: number) {
+  return api<{ ok: true }>(`/api/providers/${id}`, { method: "DELETE" });
+}
+
+/** 拖拽后的顺序:数组顺序即降级顺序 */
+export function reorderProviders(ids: number[]) {
+  return api<{ ok: true }>("/api/providers/reorder", { method: "POST", json: { ids } });
+}
+
+export function testProvider(input: ProviderInput & { id?: number }) {
+  return api<{ ok: true; message: string }>("/api/providers/test", { method: "POST", json: input });
 }

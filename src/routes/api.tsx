@@ -1,7 +1,7 @@
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
-import { articles, feeds, jobs, settings } from "../../schema";
+import { aiProviders, articles, feeds, jobs, settings } from "../../schema";
 import {
   chat,
   chatStream,
@@ -13,9 +13,9 @@ import {
   translateGroup,
 } from "../lib/ai";
 import { accessConfig, accessLogoutUrl } from "../lib/access";
-import { encryptText } from "../lib/crypto";
+import { decryptText, encryptText } from "../lib/crypto";
 import { createDb } from "../lib/db";
-import { aiConfig } from "../lib/settings";
+import { aiConfigs, isProviderKind } from "../lib/settings";
 import { unix, type App } from "../types";
 import { enqueueJob, enqueueDueFeeds, executeJobs } from "../jobs/runner";
 
@@ -88,8 +88,8 @@ async function requestAi(c: Context<App>, task: "summary" | "translate") {
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
 
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
-  if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
+  const cfgs = await aiConfigs(db, c.env);
+  if (cfgs.length === 0) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
 
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
   if (!article) return c.json({ error: "文章不存在" }, 404);
@@ -135,7 +135,7 @@ apiRoutes.get("/articles/:id", async (c) => {
     article.readAt = unix();
   }
 
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
+  const cfgs = await aiConfigs(db, c.env);
   let translations: (string | null)[] = [];
   try {
     translations = article.translatedBlocks ? (JSON.parse(article.translatedBlocks) as (string | null)[]) : [];
@@ -160,7 +160,7 @@ apiRoutes.get("/articles/:id", async (c) => {
     },
     feed: { id: row.feedId, title: row.feedTitle },
     blocks,
-    aiConfigured: Boolean(cfg),
+    aiConfigured: cfgs.length > 0,
   });
 });
 
@@ -171,8 +171,8 @@ apiRoutes.post("/articles/:id/summarize/stream", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
-  if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
+  const cfgs = await aiConfigs(db, c.env);
+  if (cfgs.length === 0) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
   if (!article) return c.json({ error: "文章不存在" }, 404);
   const plain = htmlToText(article.contentHtml ?? "");
@@ -181,7 +181,7 @@ apiRoutes.post("/articles/:id/summarize/stream", async (c) => {
   await db.update(articles).set({ aiSummaryState: "running", aiSummary: null }).where(eq(articles.id, id));
   return streamSSE(c, async (stream) => {
     try {
-      const summary = await chatStream(cfg, summaryMessages(article.title, plain), (delta) => {
+      const summary = await chatStream(cfgs, summaryMessages(article.title, plain), (delta) => {
         void stream.writeSSE({ data: JSON.stringify({ delta }) });
       });
       await db.update(articles).set({ aiSummary: summary, aiSummaryState: "done" }).where(eq(articles.id, id));
@@ -198,8 +198,8 @@ apiRoutes.post("/articles/:id/translate/stream", async (c) => {
   const id = Number(c.req.param("id"));
   if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
   const db = createDb(c.env);
-  const cfg = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
-  if (!cfg) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
+  const cfgs = await aiConfigs(db, c.env);
+  if (cfgs.length === 0) return c.json({ error: "请先在设置页配置 AI 服务" }, 400);
   const [article] = await db.select().from(articles).where(eq(articles.id, id));
   if (!article) return c.json({ error: "文章不存在" }, 404);
   if (!article.contentHtml) return c.json({ error: "文章没有正文" }, 400);
@@ -213,7 +213,7 @@ apiRoutes.post("/articles/:id/translate/stream", async (c) => {
   return streamSSE(c, async (stream) => {
     try {
       for (const group of chunkBlocks(blocks)) {
-        const translations = await translateGroup(cfg, blocks, group);
+        const translations = await translateGroup(cfgs, blocks, group);
         translations.forEach((v, k) => {
           result[group[k]] = v;
         });
@@ -244,33 +244,153 @@ apiRoutes.post("/refresh", async (c) => {
   return c.json({ ok: true, processed, unreadTotal: await unreadTotal(db) });
 });
 
-/* ---------- AI 连通性测试 ---------- */
+/* ---------- AI 提供商(positon 升序 = 降级顺序)---------- */
 
-/** 用表单当前值发一条最小对话;Key 留空时回退到已保存的 Key */
-apiRoutes.post("/settings/test-ai", async (c) => {
+type ProviderView = {
+  id: number;
+  name: string;
+  kind: string;
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  position: number;
+  hasApiKey: boolean;
+};
+
+const providerView = (row: typeof aiProviders.$inferSelect): ProviderView => ({
+  id: row.id,
+  name: row.name,
+  kind: row.kind,
+  baseUrl: row.baseUrl,
+  model: row.model,
+  enabled: row.enabled,
+  position: row.position,
+  hasApiKey: Boolean(row.aiApiKeyEnc),
+});
+
+apiRoutes.get("/providers", async (c) => {
+  const db = createDb(c.env);
+  const rows = await db.select().from(aiProviders).orderBy(asc(aiProviders.position), asc(aiProviders.id));
+  return c.json({
+    providers: rows.map(providerView),
+    // 前端据此决定 Workers AI 预设是否可用
+    workersAiEnabled: Boolean(c.env.AI),
+    encryptionEnabled: Boolean(c.env.ENCRYPTION_KEY),
+  });
+});
+
+/** 新建/更新共用解析;kind=workers-ai 时忽略 base URL 与 Key */
+async function readProviderBody(body: Record<string, unknown>, encryptionKey?: string) {
+  if (body.kind !== undefined && !isProviderKind(body.kind)) return { error: "kind 只能是 openai 或 workers-ai" };
+  const kind = isProviderKind(body.kind) ? body.kind : "openai";
+  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const model = typeof body.model === "string" ? body.model.trim() : "";
+  const baseUrl = kind === "workers-ai" ? "" : typeof body.baseUrl === "string" ? body.baseUrl.trim() : "";
+  const enabled = typeof body.enabled === "boolean" ? body.enabled : true;
+  const apiKeyInput = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+
+  if (!model) return { error: "模型不能为空" };
+  if (kind === "openai" && !baseUrl) return { error: "Base URL 不能为空" };
+
+  return {
+    value: {
+      name: name || (kind === "workers-ai" ? "Workers AI" : "未命名提供商"),
+      kind,
+      baseUrl,
+      model,
+      enabled,
+      aiApiKeyEnc: apiKeyInput ? await encryptText(encryptionKey, apiKeyInput) : null,
+    },
+  };
+}
+
+apiRoutes.post("/providers", async (c) => {
+  const db = createDb(c.env);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-  const baseUrl = typeof body.ai_base_url === "string" ? body.ai_base_url.trim() : "";
-  const model = typeof body.ai_model === "string" ? body.ai_model.trim() : "";
-  let apiKey = typeof body.ai_api_key === "string" ? body.ai_api_key.trim() : "";
+  const parsed = await readProviderBody(body, c.env.ENCRYPTION_KEY);
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+  if (parsed.value.kind === "workers-ai" && !c.env.AI) return c.json({ error: "当前部署未绑定 Workers AI" }, 400);
+  if (parsed.value.kind === "openai" && !parsed.value.aiApiKeyEnc) return c.json({ error: "API Key 不能为空" }, 400);
 
-  if (!apiKey) {
-    const db = createDb(c.env);
-    const saved = await aiConfig(db, c.get("settingsRow"), c.env.ENCRYPTION_KEY, c.env.AI_GATEWAY_TOKEN);
-    if (saved) apiKey = saved.apiKey;
+  const [last] = await db
+    .select({ position: aiProviders.position })
+    .from(aiProviders)
+    .orderBy(desc(aiProviders.position))
+    .limit(1);
+  const [row] = await db
+    .insert(aiProviders)
+    .values({ ...parsed.value, position: (last?.position ?? -1) + 1, createdAt: unix() })
+    .returning();
+  return c.json({ provider: providerView(row) });
+});
+
+apiRoutes.patch("/providers/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
+  const db = createDb(c.env);
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const parsed = await readProviderBody(body, c.env.ENCRYPTION_KEY);
+  if ("error" in parsed) return c.json({ error: parsed.error }, 400);
+
+  // Key 留空 = 保持原值;workers-ai 清空 Key
+  const { aiApiKeyEnc, ...rest } = parsed.value;
+  const update: Partial<typeof aiProviders.$inferInsert> = { ...rest, ...(aiApiKeyEnc ? { aiApiKeyEnc } : {}) };
+
+  const [row] = await db.update(aiProviders).set(update).where(eq(aiProviders.id, id)).returning();
+  if (!row) return c.json({ error: "提供商不存在" }, 404);
+  return c.json({ provider: providerView(row) });
+});
+
+apiRoutes.delete("/providers/:id", async (c) => {
+  const id = Number(c.req.param("id"));
+  if (!Number.isInteger(id)) return c.json({ error: "参数错误" }, 400);
+  const db = createDb(c.env);
+  await db.delete(aiProviders).where(eq(aiProviders.id, id));
+  return c.json({ ok: true });
+});
+
+/** 拖拽排序:按传入 id 的顺序重写 position */
+apiRoutes.post("/providers/reorder", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as { ids?: unknown };
+  const ids = Array.isArray(body.ids) ? body.ids.filter((v): v is number => Number.isInteger(v)) : [];
+  if (ids.length === 0) return c.json({ error: "ids 不能为空" }, 400);
+  const db = createDb(c.env);
+  for (const [position, id] of ids.entries()) {
+    await db.update(aiProviders).set({ position }).where(eq(aiProviders.id, id));
   }
-  if (!baseUrl || !model || !apiKey) {
-    return c.json({ error: "Base URL 和模型不能为空;API Key 未填时需已有保存的 Key" }, 400);
+  return c.json({ ok: true });
+});
+
+/** 连通性测试:可用表单值(未保存);Key 留空时取该提供商已存的 Key */
+apiRoutes.post("/providers/test", async (c) => {
+  const db = createDb(c.env);
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const kind = isProviderKind(body.kind) ? body.kind : "openai";
+  const model = typeof body.model === "string" ? body.model.trim() : "";
+  const baseUrl = typeof body.baseUrl === "string" ? body.baseUrl.trim() : "";
+  let apiKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+
+  if (!model) return c.json({ error: "模型不能为空" }, 400);
+  if (kind === "workers-ai" && !c.env.AI) return c.json({ error: "当前部署未绑定 Workers AI" }, 400);
+  if (kind === "openai") {
+    if (!baseUrl) return c.json({ error: "Base URL 不能为空" }, 400);
+    if (!apiKey && Number.isInteger(body.id)) {
+      const [row] = await db.select().from(aiProviders).where(eq(aiProviders.id, Number(body.id)));
+      if (row?.aiApiKeyEnc) apiKey = await decryptText(c.env.ENCRYPTION_KEY, row.aiApiKeyEnc);
+    }
+    if (!apiKey) return c.json({ error: "API Key 不能为空" }, 400);
   }
 
   const started = Date.now();
   try {
-    const reply = await chat(
-      { baseUrl, apiKey, model, gatewayToken: c.env.AI_GATEWAY_TOKEN },
+    const reply = await chatStream(
+      [{ id: 0, name: "test", kind, baseUrl, apiKey, model, gatewayToken: c.env.AI_GATEWAY_TOKEN, workersAi: c.env.AI }],
       [
         { role: "system", content: "You are a connectivity test." },
         { role: "user", content: "请只回复两个字:正常" },
       ],
-      30_000,
+      () => {},
+      60_000,
     );
     return c.json({ ok: true, message: `连接成功 · ${model} · ${Date.now() - started}ms · 回复:${reply.slice(0, 40)}` });
   } catch (e) {
@@ -498,9 +618,6 @@ apiRoutes.delete("/feeds/:id", async (c) => {
 apiRoutes.get("/settings", (c) => {
   const row = c.get("settingsRow");
   return c.json({
-    aiBaseUrl: row?.aiBaseUrl ?? "",
-    aiModel: row?.aiModel ?? "",
-    hasApiKey: Boolean(row?.aiApiKeyEnc),
     retentionDays: row?.retentionDays ?? 90,
     encryptionEnabled: Boolean(c.env.ENCRYPTION_KEY),
   });
@@ -508,15 +625,10 @@ apiRoutes.get("/settings", (c) => {
 
 apiRoutes.put("/settings", async (c) => {
   const db = createDb(c.env);
-
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-  const aiApiKey = typeof body.aiApiKey === "string" ? body.aiApiKey.trim() : "";
   const update: Partial<typeof settings.$inferInsert> = {
-    aiBaseUrl: typeof body.aiBaseUrl === "string" ? body.aiBaseUrl.trim() : "",
-    aiModel: typeof body.aiModel === "string" ? body.aiModel.trim() : "",
     retentionDays: Math.min(3650, Math.max(7, Number(body.retentionDays) || 90)),
   };
-  if (aiApiKey) update.aiApiKeyEnc = await encryptText(c.env.ENCRYPTION_KEY, aiApiKey);
   // 单行表:没有行(全新部署)时插入,否则更新
   await db
     .insert(settings)

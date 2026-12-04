@@ -3,11 +3,28 @@ import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqli
 /** 单行表(id 恒为 1):站点级配置。鉴权交给 Cloudflare Access,不再存密码 */
 export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
-  aiBaseUrl: text("ai_base_url").notNull().default(""),
-  aiApiKeyEnc: text("ai_api_key_enc"),
-  aiModel: text("ai_model").notNull().default(""),
   retentionDays: integer("retention_days").notNull().default(90),
 });
+
+/**
+ * AI 提供商:position 升序即降级顺序(前一个失败/限流就试下一个)。
+ * kind: openai(OpenAI 兼容 HTTP,含各种网关) | workers-ai(env.AI 绑定,不需要 URL/Key)
+ */
+export const aiProviders = sqliteTable(
+  "ai_providers",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    name: text("name").notNull(),
+    kind: text("kind").notNull().default("openai"),
+    baseUrl: text("base_url").notNull().default(""),
+    aiApiKeyEnc: text("ai_api_key_enc"),
+    model: text("model").notNull(),
+    enabled: integer("enabled", { mode: "boolean" }).notNull().default(true),
+    position: integer("position").notNull().default(0),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("ai_providers_position_idx").on(t.position)],
+);
 
 export const feeds = sqliteTable(
   "feeds",
@@ -86,5 +103,6 @@ export const jobs = sqliteTable(
 );
 
 export type Feed = typeof feeds.$inferSelect;
+export type AiProvider = typeof aiProviders.$inferSelect;
 export type Article = typeof articles.$inferSelect;
 export type Settings = typeof settings.$inferSelect;

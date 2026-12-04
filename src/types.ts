@@ -5,6 +5,8 @@ export type Env = {
   DB: D1Database;
   /** 静态资源(前端 SPA 构建产物) */
   ASSETS: Fetcher;
+  /** Cloudflare Workers AI 绑定;provider.kind = workers-ai 时使用 */
+  AI?: Ai;
   /** 32 字节随机串;配置后 AI API Key 以 AES-GCM 加密存库 */
   ENCRYPTION_KEY?: string;
   /** Cloudflare Access 团队域名,如 https://acme.cloudflareaccess.com */

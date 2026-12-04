@@ -41,7 +41,112 @@ function requestHeaders(cfg: AiConfig): Record<string, string> {
   return headers;
 }
 
-export async function chat(cfg: AiConfig, messages: ChatMessage[], timeoutMs = 120_000): Promise<string> {
+/**
+ * 依次尝试各提供商(顺序即降级顺序)。任一成功即返回;
+ * 全部失败抛出最后一个错误(错误信息里带上提供商名字,便于排查)。
+ */
+export async function chat(cfgs: AiConfig[], messages: ChatMessage[], timeoutMs = 120_000): Promise<string> {
+  if (cfgs.length === 0) throw new AiError("未配置可用的 AI 提供商", false);
+  const failures: string[] = [];
+  for (const cfg of cfgs) {
+    try {
+      return await chatOnce(cfg, messages, timeoutMs);
+    } catch (e) {
+      failures.push(`${cfg.name}: ${e instanceof Error ? e.message : e}`);
+      console.warn(`[ai] provider ${cfg.name} failed:`, e instanceof Error ? e.message : e);
+    }
+  }
+  throw new AiError(summarizeFailures(failures), true);
+}
+
+/** 把逐条失败拼成一行,避免回给前端的文案过长 */
+function summarizeFailures(failures: string[]): string {
+  const text = failures.join(" | ");
+  return text.length > 280 ? `${text.slice(0, 280)}…` : text;
+}
+
+/** Workers AI binding 没有超时参数,自己兜一层;run() 可能直接返回 Stream,统一归一化 */
+function withTimeout<T>(value: Promise<T> | T, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new AiError(`${label}超时(${Math.round(ms / 1000)} 秒)`, true)), ms);
+    Promise.resolve(value).then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e instanceof AiError ? e : new AiError(`${label}失败:${e instanceof Error ? e.message : e}`, true));
+      },
+    );
+  });
+}
+
+/** 一次性输出可能是 `{response}` 或 OpenAI 形状的 `{choices:[{message:{content}}]}` */
+function resultText(result: unknown): string {
+  const r = result as { response?: unknown; choices?: { message?: { content?: unknown } }[] } | null;
+  const fromChoices = r?.choices?.[0]?.message?.content;
+  if (typeof fromChoices === "string" && fromChoices.trim()) return fromChoices.trim();
+  if (typeof r?.response === "string" && r.response.trim()) return r.response.trim();
+  return "";
+}
+
+/**
+ * 解析一行流式输出。兼容 SSE(`data: {…}` / `data: [DONE]`)与裸 NDJSON(`{…}`):
+ * Workers AI 绑定与各家 OpenAI 兼容实现这两种形态都出现过。
+ */
+function parseStreamLine(line: string): string {
+  const raw = line.startsWith("data:") ? line.slice(5).trim() : line;
+  if (!raw || raw === "[DONE]") return "";
+  if (!raw.startsWith("{")) return ""; // event:/id:/注释行
+  try {
+    const p = JSON.parse(raw) as { response?: unknown; choices?: { delta?: { content?: unknown } }[] } | null;
+    const fromChoices = p?.choices?.[0]?.delta?.content;
+    if (typeof fromChoices === "string" && fromChoices) return fromChoices;
+    if (typeof p?.response === "string" && p.response) return p.response;
+    return "";
+  } catch {
+    return ""; // 跨块残留等无法解析的行
+  }
+}
+
+/** 逐行读取 SSE / NDJSON 流,把每个增量交给 onDelta */
+async function readStreamLines(stream: ReadableStream<Uint8Array>, onDelta: (text: string) => void): Promise<string> {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let full = "";
+  let buffer = "";
+  for (;;) {
+    const { done, value } = await withTimeout(reader.read(), 120_000, "AI 流式读取");
+    if (done) break;
+    buffer += decoder.decode(value as Uint8Array, { stream: true });
+    let newline: number;
+    while ((newline = buffer.indexOf("\n")) >= 0) {
+      const line = buffer.slice(0, newline).trim();
+      buffer = buffer.slice(newline + 1);
+      const delta = parseStreamLine(line);
+      if (delta) {
+        full += delta;
+        onDelta(delta);
+      }
+    }
+  }
+  return full;
+}
+
+async function chatOnce(cfg: AiConfig, messages: ChatMessage[], timeoutMs = 120_000): Promise<string> {
+  if (cfg.kind === "workers-ai") {
+    if (!cfg.workersAi) throw new AiError("未配置 Workers AI 绑定", false);
+    const result = await withTimeout(
+      cfg.workersAi.run(cfg.model as never, { messages } as never) as Promise<unknown>,
+      timeoutMs,
+      "Workers AI 调用",
+    );
+    const text = resultText(result);
+    if (!text) throw new AiError("AI 返回内容为空", true);
+    return text;
+  }
+
   let res: Response;
   try {
     res = await fetch(endpoint(cfg.baseUrl), {
@@ -67,12 +172,63 @@ export async function chat(cfg: AiConfig, messages: ChatMessage[], timeoutMs = 1
  * 流式对话:模型每产出一段文本就通过 onDelta 回调,最终返回完整文本。
  * 供应商不支持 stream 时(content-type 非 SSE)回落为一次性返回。
  */
+/**
+ * 流式版本同样按顺序降级,但**只在还没向调用方吐出任何 token 之前切换**:
+ * 一旦开始输出就锁定该提供商,否则两家模型的文本会拼在一起。
+ */
 export async function chatStream(
+  cfgs: AiConfig[],
+  messages: ChatMessage[],
+  onDelta: (text: string) => void,
+  timeoutMs = 120_000,
+): Promise<string> {
+  if (cfgs.length === 0) throw new AiError("未配置可用的 AI 提供商", false);
+  const failures: string[] = [];
+  for (const cfg of cfgs) {
+    let emitted = false;
+    try {
+      return await chatStreamOnce(
+        cfg,
+        messages,
+        (delta) => {
+          emitted = true;
+          onDelta(delta);
+        },
+        timeoutMs,
+      );
+    } catch (e) {
+      if (emitted) throw e; // 已经输出,不能换家重来
+      failures.push(`${cfg.name}: ${e instanceof Error ? e.message : e}`);
+      console.warn(`[ai] provider ${cfg.name} failed, trying next:`, e instanceof Error ? e.message : e);
+    }
+  }
+  throw new AiError(summarizeFailures(failures), true);
+}
+
+async function chatStreamOnce(
   cfg: AiConfig,
   messages: ChatMessage[],
   onDelta: (text: string) => void,
   timeoutMs = 120_000,
 ): Promise<string> {
+  if (cfg.kind === "workers-ai") {
+    if (!cfg.workersAi) throw new AiError("未配置 Workers AI 绑定", false);
+    const stream = await withTimeout(
+      cfg.workersAi.run(cfg.model as never, { messages, stream: true } as never) as Promise<unknown>,
+      timeoutMs,
+      "Workers AI 调用",
+    );
+    if (!(stream instanceof ReadableStream)) {
+      const text = resultText(stream);
+      if (!text) throw new AiError("AI 返回内容为空", true);
+      onDelta(text);
+      return text;
+    }
+    const full = await readStreamLines(stream, onDelta);
+    if (!full.trim()) throw new AiError("AI 返回内容为空", true);
+    return full.trim();
+  }
+
   let res: Response;
   try {
     res = await fetch(endpoint(cfg.baseUrl), {
@@ -98,33 +254,7 @@ export async function chatStream(
     return content.trim();
   }
 
-  const reader = res.body!.getReader();
-  const decoder = new TextDecoder();
-  let full = "";
-  let buffer = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    let newline: number;
-    while ((newline = buffer.indexOf("\n")) >= 0) {
-      const line = buffer.slice(0, newline).trim();
-      buffer = buffer.slice(newline + 1);
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const delta = (JSON.parse(payload) as { choices?: { delta?: { content?: unknown } }[] })
-          .choices?.[0]?.delta?.content;
-        if (typeof delta === "string" && delta) {
-          full += delta;
-          onDelta(delta);
-        }
-      } catch {
-        // 单行 JSON 解析失败(跨块截断等)忽略该行
-      }
-    }
-  }
+  const full = await readStreamLines(res.body!, onDelta);
   if (!full.trim()) throw new AiError("AI 返回内容为空", true);
   return full.trim();
 }
@@ -142,8 +272,8 @@ export function summaryMessages(title: string, plainText: string): ChatMessage[]
   ];
 }
 
-export async function summarize(cfg: AiConfig, title: string, plainText: string): Promise<string> {
-  return chat(cfg, summaryMessages(title, plainText));
+export async function summarize(cfgs: AiConfig[], title: string, plainText: string): Promise<string> {
+  return chat(cfgs, summaryMessages(title, plainText));
 }
 
 /* ---------------- 正文分块(翻译与双语渲染共用,保证对齐) ---------------- */
@@ -222,9 +352,9 @@ const TRANSLATE_SYSTEM =
   "你是翻译引擎。用户会给出编号的文本段落,把它们全部翻译成简体中文。只输出一个 JSON 数组:第 n 个元素是编号 n 段落的译文,元素个数必须与输入段落数一致。不要合并、拆分或遗漏段落,不要输出数组以外的任何内容。";
 
 /** 翻译一组块(下标),返回与传入下标对齐的译文;解析失败的块为 null */
-export async function translateGroup(cfg: AiConfig, blocks: string[], indexes: number[]): Promise<(string | null)[]> {
+export async function translateGroup(cfgs: AiConfig[], blocks: string[], indexes: number[]): Promise<(string | null)[]> {
   const payload = indexes.map((i) => `${i + 1}. ${blocks[i]}`).join("\n\n");
-  const raw = await chat(cfg, [
+  const raw = await chat(cfgs, [
     { role: "system", content: TRANSLATE_SYSTEM },
     { role: "user", content: payload },
   ]);

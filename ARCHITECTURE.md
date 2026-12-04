@@ -177,7 +177,12 @@ jobs
 | POST | `/api/feeds/:id/fetch` | 单源立即抓取:入队 + 内联执行 4 个 job |
 | POST | `/api/refresh` | 立即刷新全部源:置到期 + 入队 + 内联执行 3 个 job |
 | GET | `/api/unread` | 未读总数与按源分布(刷新时的轮询端点) |
-| GET/PUT | `/api/settings` | 读取/保存 AI 配置与保留天数 |
+| GET/PUT | `/api/settings` | 读取/保存数据保留天数 |
+| GET | `/api/providers` | 提供商列表(按 position 升序 = 降级顺序)+ `workersAiEnabled` |
+| POST | `/api/providers` | 新增提供商 `{name,kind,baseUrl,model,apiKey,enabled}` |
+| PATCH/DELETE | `/api/providers/:id` | 更新(Key 留空则保留)/ 删除 |
+| POST | `/api/providers/reorder` | 拖拽排序:`{ids:[…]}` 按数组顺序重写 position |
+| POST | `/api/providers/test` | 单条连通性测试(可用未保存的表单值) |
 | POST | `/api/settings/test-ai` | AI 连通性测试(用表单当前值,Key 留空用已保存 Key) |
 | GET | `/healthz` | 存活检查 + jobs 积压数 |
 
@@ -243,9 +248,11 @@ sequenceDiagram
 ```
 
 - **统一走 job + 轮询**,不内联等 AI:长文章翻译要多次分块调用,内联会遇到浏览器超时;job 模式让"自动翻译"和手动按钮复用同一条管道。**手动点击已升级为 SSE 流式直连**:`/api/articles/:id/{summarize,translate}/stream` 把供应商增量实时转发到前端(摘要逐 token、翻译逐块渲染),结果照旧落库、状态机共用;自动路径仍走队列。前端用 `fetch` + ReadableStream 解析(不用 EventSource,避免自动重连);供应商不支持流式时自动回落一次性返回;流被打断时按钮显示"重新生成/重新翻译"可重跑。
+- **提供商**:`kind=workers-ai` 走 `env.AI.run`,`kind=openai` 走 HTTP;顺序即降级链,详见下方"提供商与降级"。
 - **摘要**:单次调用,提示词要求"用中文输出 3-5 句要点,忠实原文,不添加观点",写入 `ai_summary`。
 - **翻译**:把消毒后正文拆成块级片段(p/li/h*/blockquote…),按 ~2500 字符分批,带序号让模型返回 JSON 数组对齐原文块;某批解析失败则该批回退为整段直译;逐批增量写库,中断可续。`translated_blocks[i]` 与正文第 i 块对齐。
 - **语言检测**(`lang.ts`):CJK 字符占比 > 30% 判为中文,不提供翻译按钮;摘要不受语言限制。
+- **提供商与降级**(`ai_providers` 表):设置页可增删多家提供商(预设自动填 Base URL:OpenRouter / Workers AI / DeepSeek / OpenAI / 智谱 / Kimi / 硅基流动 / 自定义),**列表顺序(position)就是降级顺序**;`chat()` / `chatStream()` 逐条尝试,连接失败、超时、429、5xx、401/403 都视为该条不可用并换下一条。**流式只在"还没吐出第一个 token"时切换**——一旦开始输出就锁定该提供商,避免两家模型文本混在一起。全部失败才抛错(job 层照旧指数退避)。前端用原生 HTML5 拖拽排序(不引 dnd 依赖)。
 - **Cloudflare AI Gateway**(可选):`ai_base_url` 填 `https://gateway.ai.cloudflare.com/v1/<account_id>/<gateway>/openrouter`,请求额外带 `cf-aig-authorization: Bearer <AI_GATEWAY_TOKEN>`(新建网关强制认证且不可关闭);供应商 Key 仍放 `Authorization`。该头只在 hostname 为 `gateway.ai.cloudflare.com` 时发送。网关开了 `collect_logs`,每次调用的 provider / 状态码 / token 数都能在 AI Gateway 日志里查到——排查供应商问题比直连快得多。
 - **失败**:`*_state='error'` + 错误信息,文章页显示重试按钮;429/5xx 依赖 job 退避自动重试。
 

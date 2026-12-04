@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { articles } from "../../schema";
 import { AiError, chunkBlocks, htmlToText, splitBlocks, summarize, translateGroup } from "../lib/ai";
 import { createDb, type Db } from "../lib/db";
-import { aiConfig, loadSettings } from "../lib/settings";
+import { aiConfigs } from "../lib/settings";
 import type { Env } from "../types";
 
 /** 单篇文章摘要用的正文上限(字符) */
@@ -13,9 +13,8 @@ export async function handleAiArticle(env: Env, { articleId, task }: { articleId
   const [article] = await db.select().from(articles).where(eq(articles.id, articleId));
   if (!article) return; // 文章已被删除
 
-  const settingsRow = await loadSettings(db);
-  const cfg = await aiConfig(db, settingsRow, env.ENCRYPTION_KEY, env.AI_GATEWAY_TOKEN);
-  if (!cfg) {
+  const cfgs = await aiConfigs(db, env);
+  if (cfgs.length === 0) {
     await setState(db, articleId, task, "error");
     return;
   }
@@ -28,7 +27,7 @@ export async function handleAiArticle(env: Env, { articleId, task }: { articleId
     }
     await setState(db, articleId, "summary", "running");
     try {
-      const summary = await summarize(cfg, article.title, plain.slice(0, SUMMARY_SOURCE_LIMIT));
+      const summary = await summarize(cfgs, article.title, plain.slice(0, SUMMARY_SOURCE_LIMIT));
       await db.update(articles).set({ aiSummary: summary, aiSummaryState: "done" }).where(eq(articles.id, articleId));
     } catch (e) {
       await handleAiError(db, articleId, "summary", e);
@@ -52,7 +51,7 @@ export async function handleAiArticle(env: Env, { articleId, task }: { articleId
 
     for (const group of chunkBlocks(blocks)) {
       if (group.every((i) => result[i] !== null)) continue; // 断点续翻
-      const translations = await translateGroup(cfg, blocks, group);
+      const translations = await translateGroup(cfgs, blocks, group);
       translations.forEach((v, k) => {
         result[group[k]] = v;
       });

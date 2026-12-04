@@ -67,11 +67,39 @@ export type Feed = {
 };
 
 export type Settings = {
-  aiBaseUrl: string;
-  aiModel: string;
-  hasApiKey: boolean;
   retentionDays: number;
   encryptionEnabled: boolean;
+};
+
+/** AI 提供商;列表顺序(position 升序)就是降级顺序 */
+export type AiProvider = {
+  id: number;
+  name: string;
+  kind: ProviderKind;
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  position: number;
+  hasApiKey: boolean;
+};
+
+export type ProviderKind = "openai" | "workers-ai";
+
+export type ProvidersResult = {
+  providers: AiProvider[];
+  /** 部署是否绑定了 Workers AI([ai] binding) */
+  workersAiEnabled: boolean;
+  encryptionEnabled: boolean;
+};
+
+export type ProviderInput = {
+  name: string;
+  kind: ProviderKind;
+  baseUrl: string;
+  model: string;
+  enabled: boolean;
+  /** 留空表示保持原 Key */
+  apiKey?: string;
 };
 
 export class ApiError extends Error {

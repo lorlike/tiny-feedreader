@@ -26,6 +26,10 @@ crons = ["* * * * *", "30 3 * * *"]
 [observability]
 enabled = true
 
+# Cloudflare Workers AI:kind = workers-ai 的提供商走这个绑定(不需要 URL / Key)
+[ai]
+binding = "AI"
+
 # Cloudflare Access:请求在边缘就被拦住,Worker 内再验签作为第二道防线
 # AUD 来自 Zero Trust > Access controls > Applications > tiny-feedreader
 [vars]
