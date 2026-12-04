@@ -1,30 +1,36 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  addFeeds,
-  deleteFeed,
-  fetchFeedNow,
-  listFeeds,
-  updateFeed,
-  type Feed,
-} from "@/lib/api";
+import { AlertTriangle, Pencil, Plus, RefreshCw, Rss, Trash2 } from "lucide-react";
+import { addFeeds, deleteFeed, fetchFeedNow, listFeeds, updateFeed, type Feed } from "@/lib/api";
 import { fmtDate } from "@/lib/utils";
 import { Layout } from "@/components/layout";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useToast } from "@/components/toaster";
 
+const INTERVALS: [number, string][] = [
+  [15, "15 分钟"],
+  [30, "30 分钟"],
+  [60, "1 小时"],
+  [180, "3 小时"],
+  [360, "6 小时"],
+  [720, "12 小时"],
+  [1440, "每天"],
+];
+
 export function FeedsPage() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const { data } = useQuery({ queryKey: ["feeds"], queryFn: listFeeds });
+  const { data, isPending } = useQuery({ queryKey: ["feeds"], queryFn: listFeeds });
   const [editing, setEditing] = React.useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<Feed | null>(null);
 
@@ -44,42 +50,63 @@ export function FeedsPage() {
     onSettled: invalidate,
   });
 
+  const fetchNow = useMutation({
+    mutationFn: (id: number) => fetchFeedNow(id),
+    onSuccess: () => toast({ message: "已抓取" }),
+    onError: (e) => toast({ message: e.message, variant: "error" }),
+    onSettled: invalidate,
+  });
+
   return (
     <Layout>
-      <main className="mx-auto max-w-3xl px-4 pb-16 pt-6">
-        <h1 className="mb-4 text-xl font-semibold">
-          订阅源
-          <span className="ml-2 align-middle text-sm font-normal text-muted-foreground">
-            {data?.feeds.length ?? 0} 个
-          </span>
-        </h1>
+      <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6">
+        <div className="mb-4 flex items-end justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-semibold">订阅源</h1>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {data ? `${data.feeds.length} 个源 · 每 10 分钟检查一次到期任务` : "加载中…"}
+            </p>
+          </div>
+        </div>
 
         <Card className="mb-5">
           <CardHeader>
-            <CardTitle className="text-base">添加订阅</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <Plus className="size-4" />
+              添加订阅
+            </CardTitle>
+            <CardDescription>每行一条,可批量粘贴 RSS / Atom 地址。</CardDescription>
           </CardHeader>
           <CardContent>
             <form
               className="grid gap-3"
               onSubmit={(e) => {
                 e.preventDefault();
-                const urls = new FormData(e.currentTarget).get("urls") as string;
-                add.mutate(urls);
+                add.mutate(new FormData(e.currentTarget).get("urls") as string);
                 (e.target as HTMLFormElement).reset();
               }}
             >
-              <Label className="grid gap-1.5">
-                Feed 地址(每行一条,可批量)
-                <Textarea name="urls" rows={4} required placeholder={"https://example.com/feed.xml\nhttps://other.example/rss"} />
+              <Label htmlFor="new-feeds" className="sr-only">
+                Feed 地址
               </Label>
+              <Textarea
+                id="new-feeds"
+                name="urls"
+                rows={4}
+                required
+                placeholder={"https://example.com/feed.xml\nhttps://other.example/rss"}
+              />
               <Button type="submit" className="justify-self-start" disabled={add.isPending}>
-                添加
+                {add.isPending ? "添加中…" : "添加"}
               </Button>
             </form>
           </CardContent>
         </Card>
 
         <div className="space-y-3">
+          {isPending &&
+            [...Array(3)].map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}
+
           {(data?.feeds ?? []).map((f) =>
             editing === f.id ? (
               <FeedEditCard
@@ -91,26 +118,24 @@ export function FeedsPage() {
                 }}
               />
             ) : (
-              <FeedRow
+              <FeedCard
                 key={f.id}
                 feed={f}
+                busy={fetchNow.isPending}
                 onEdit={() => setEditing(f.id)}
                 onDelete={() => setDeleteTarget(f)}
-                onFetch={() => {
-                  toast({ message: "抓取中…" });
-                  fetchFeedNow(f.id).then(
-                    () => {
-                      toast({ message: "已抓取" });
-                      invalidate();
-                    },
-                    (e) => toast({ message: e.message, variant: "error" }),
-                  );
-                }}
+                onFetch={() => fetchNow.mutate(f.id)}
               />
             ),
           )}
-          {(data?.feeds.length ?? 0) === 0 && (
-            <p className="py-10 text-center text-muted-foreground">还没有订阅源,用上面的表单添加吧。</p>
+
+          {!isPending && (data?.feeds.length ?? 0) === 0 && (
+            <Card>
+              <CardContent className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground">
+                <Rss className="size-6" />
+                还没有订阅源,用上面的表单添加吧。
+              </CardContent>
+            </Card>
           )}
         </div>
 
@@ -132,58 +157,71 @@ export function FeedsPage() {
   );
 }
 
-
-
-function FeedRow(props: {
+function FeedCard(props: {
   feed: Feed;
+  busy: boolean;
   onEdit: () => void;
   onDelete: () => void;
   onFetch: () => void;
 }) {
   const { feed: f } = props;
+  const flags = [
+    f.fetchFullContent && "全文提取",
+    f.autoSummarize && "自动摘要",
+    f.autoTranslate && "自动翻译",
+  ].filter(Boolean) as string[];
+
   return (
-    <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
-          <a href={`/?filter=all&feed=${f.id}`} className="truncate font-semibold hover:underline">
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex min-w-0 items-center gap-2 text-base">
+          <Rss className="size-4 shrink-0 text-muted-foreground" />
+          <a href={`/?filter=all&feed=${f.id}`} className="min-w-0 truncate hover:underline">
             {f.title}
           </a>
-          {f.unread > 0 && <Badge>{f.unread}</Badge>}
+          {f.unread > 0 && <Badge>{f.unread} 未读</Badge>}
+        </CardTitle>
+        <CardDescription className="break-all">{f.url}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span>每 {INTERVALS.find(([v]) => v === f.fetchIntervalMin)?.[1] ?? `${f.fetchIntervalMin} 分钟`}抓取</span>
+          <span>·</span>
+          <span>{f.lastFetchAt ? `上次 ${fmtDate(f.lastFetchAt)}` : "尚未抓取"}</span>
+          {flags.map((flag) => (
+            <Badge key={flag} variant="outline" className="font-normal">
+              {flag}
+            </Badge>
+          ))}
         </div>
-        <p className="truncate text-xs text-muted-foreground">{f.url}</p>
-        <p className="text-xs text-muted-foreground">
-          每 {f.fetchIntervalMin} 分钟抓取
-          {f.lastFetchAt ? ` · 上次 ${fmtDate(f.lastFetchAt)}` : " · 尚未抓取"}
-          {f.fetchFullContent && " · 全文提取"}
-          {f.autoSummarize && " · 自动摘要"}
-          {f.autoTranslate && " · 自动翻译"}
-        </p>
-        {f.lastError && <p className="text-xs text-destructive">出错:{f.lastError}</p>}
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        <Button size="sm" variant="outline" onClick={props.onFetch}>
-          抓取
-        </Button>
-        <Button size="sm" variant="outline" onClick={props.onEdit}>
-          编辑
-        </Button>
-        <Button size="sm" variant="outline" onClick={props.onDelete}>
-          删除
-        </Button>
-      </div>
+        {f.lastError && (
+          <p className="flex items-start gap-1.5 text-xs text-destructive">
+            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />
+            <span className="break-all">
+              {f.errorCount > 1 ? `连续 ${f.errorCount} 次失败:` : "出错:"}
+              {f.lastError}
+            </span>
+          </p>
+        )}
+        <Separator />
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={props.onFetch} disabled={props.busy}>
+            <RefreshCw />
+            抓取
+          </Button>
+          <Button size="sm" variant="outline" onClick={props.onEdit}>
+            <Pencil />
+            编辑
+          </Button>
+          <Button size="sm" variant="ghost" className="text-destructive" onClick={props.onDelete}>
+            <Trash2 />
+            删除
+          </Button>
+        </div>
+      </CardContent>
     </Card>
   );
 }
-
-const INTERVALS: [number, string][] = [
-  [15, "15 分钟"],
-  [30, "30 分钟"],
-  [60, "1 小时"],
-  [180, "3 小时"],
-  [360, "6 小时"],
-  [720, "12 小时"],
-  [1440, "每天"],
-];
 
 function FeedEditCard({ feed, onDone }: { feed: Feed; onDone: () => void }) {
   const toast = useToast();
@@ -209,58 +247,74 @@ function FeedEditCard({ feed, onDone }: { feed: Feed; onDone: () => void }) {
     onError: (e) => toast({ message: e.message, variant: "error" }),
   });
 
+  const toggles: [string, string, boolean, (v: boolean) => void][] = [
+    ["full", "全文提取", full, setFull],
+    ["summarize", "自动摘要", summarize, setSummarize],
+    ["translate", "自动翻译", translate, setTranslate],
+  ];
+
   return (
-    <Card className="border-primary/50">
+    <Card className="border-primary/40">
       <CardHeader>
-      <p className="text-sm text-muted-foreground">
-        {feed.title}(<span className="break-all">{feed.url}</span>)
-      </p>
+        <CardTitle className="text-base">{feed.title}</CardTitle>
+        <CardDescription className="break-all">{feed.url}</CardDescription>
       </CardHeader>
       <CardContent>
-      <form
-        className="grid gap-3"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save.mutate();
-        }}
-      >
-        <Label className="grid gap-1.5">
-          显示名称(留空使用 feed 自带标题)
-          <Input value={titleOverride} onChange={(e) => setTitleOverride(e.target.value)} />
-        </Label>
-        <div className="grid gap-1.5">
-          <Label htmlFor={`interval-${feed.id}`}>抓取间隔</Label>
-          <Select value={String(interval)} onValueChange={(v) => setIntervalValue(Number(v))}>
-            <SelectTrigger id={`interval-${feed.id}`} className="w-full sm:w-48">
-              <SelectValue placeholder="选择间隔" />
-            </SelectTrigger>
-            <SelectContent>
-              {INTERVALS.map(([v, label]) => (
-                <SelectItem key={v} value={String(v)}>
+        <form
+          className="grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <div className="grid gap-1.5">
+            <Label htmlFor={`title-${feed.id}`}>显示名称</Label>
+            <Input
+              id={`title-${feed.id}`}
+              value={titleOverride}
+              onChange={(e) => setTitleOverride(e.target.value)}
+              placeholder="留空则使用 feed 自带标题"
+            />
+          </div>
+
+          <div className="grid gap-1.5">
+            <Label htmlFor={`interval-${feed.id}`}>抓取间隔</Label>
+            <Select value={String(interval)} onValueChange={(v) => setIntervalValue(Number(v))}>
+              <SelectTrigger id={`interval-${feed.id}`} className="w-full sm:w-48">
+                <SelectValue placeholder="选择间隔" />
+              </SelectTrigger>
+              <SelectContent>
+                {INTERVALS.map(([v, label]) => (
+                  <SelectItem key={v} value={String(v)}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Separator />
+
+          <div className="grid gap-3">
+            {toggles.map(([key, label, checked, setter]) => (
+              <div key={key} className="flex items-center justify-between gap-3">
+                <Label htmlFor={`${key}-${feed.id}`} className="text-sm font-normal">
                   {label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-        <label className="flex items-center gap-2 text-sm">
-          <Switch checked={full} onCheckedChange={setFull} /> 全文提取(源只给摘要时,抓原文页正文)
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Switch checked={summarize} onCheckedChange={setSummarize} /> 自动摘要(新文章入库时调用 AI)
-        </label>
-        <label className="flex items-center gap-2 text-sm">
-          <Switch checked={translate} onCheckedChange={setTranslate} /> 自动翻译(非中文源生效)
-        </label>
-        <div className="flex gap-2">
-          <Button type="submit" disabled={save.isPending}>
-            保存
-          </Button>
-          <Button type="button" variant="outline" onClick={onDone}>
-            取消
-          </Button>
-        </div>
-      </form>
+                </Label>
+                <Switch id={`${key}-${feed.id}`} checked={checked} onCheckedChange={setter} />
+              </div>
+            ))}
+          </div>
+
+          <div className="flex gap-2">
+            <Button type="submit" disabled={save.isPending}>
+              {save.isPending ? "保存中…" : "保存"}
+            </Button>
+            <Button type="button" variant="outline" onClick={onDone}>
+              取消
+            </Button>
+          </div>
+        </form>
       </CardContent>
     </Card>
   );

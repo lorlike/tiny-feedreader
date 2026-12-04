@@ -1,11 +1,14 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PlugZap, Save, ShieldAlert } from "lucide-react";
 import { getSettings, saveSettings, testAi } from "@/lib/api";
 import { Layout } from "@/components/layout";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Separator } from "@/components/ui/separator";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/toaster";
 
@@ -55,9 +58,9 @@ export function SettingsPage() {
         ai_api_key: aiApiKey.trim(),
         ai_model: aiModel.trim(),
       });
-      setTestResult({ ok: true, text: `✓ ${res.message}` });
+      setTestResult({ ok: true, text: res.message });
     } catch (e) {
-      setTestResult({ ok: false, text: `✗ ${e instanceof Error ? e.message : "测试失败"}` });
+      setTestResult({ ok: false, text: e instanceof Error ? e.message : "测试失败" });
     } finally {
       setTesting(false);
     }
@@ -66,9 +69,10 @@ export function SettingsPage() {
   if (isLoading || !settings) {
     return (
       <Layout>
-        <main className="mx-auto max-w-xl space-y-4 p-6">
-          <Skeleton className="h-40 w-full" />
-          <Skeleton className="h-40 w-full" />
+        <main className="mx-auto w-full max-w-2xl space-y-4 px-4 py-6">
+          <Skeleton className="h-8 w-32" />
+          <Skeleton className="h-52 w-full rounded-xl" />
+          <Skeleton className="h-32 w-full rounded-xl" />
         </main>
       </Layout>
     );
@@ -76,74 +80,119 @@ export function SettingsPage() {
 
   return (
     <Layout>
-      <main className="mx-auto max-w-xl px-4 pb-16 pt-6">
-        <h1 className="mb-4 text-xl font-semibold">设置</h1>
+      <main className="mx-auto w-full max-w-2xl px-4 pb-16 pt-6">
+        <h1 className="text-xl font-semibold">设置</h1>
+        <p className="mt-1 text-sm text-muted-foreground">AI 服务与数据保留策略。鉴权由 Cloudflare Access 负责,这里没有密码。</p>
 
-        <Card className="mb-5">
-          <CardHeader>
-            <CardTitle className="text-base">AI 服务</CardTitle>
-          </CardHeader>
-          <CardContent>
-            {!settings.encryptionEnabled && (
-              <p className="mb-3 text-xs text-destructive">
-                未设置 ENCRYPTION_KEY,API Key 将明文存库。建议:wrangler secret put ENCRYPTION_KEY
-              </p>
-            )}
-            <form
-              className="grid gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                save.mutate();
-              }}
-            >
-              <Label className="grid gap-1.5">
-                Base URL
-                <Input value={aiBaseUrl} onChange={(e) => setAiBaseUrl(e.target.value)} placeholder="https://api.deepseek.com/v1" />
-              </Label>
-              <Label className="grid gap-1.5">
-                API Key {settings.hasApiKey && <span className="text-xs text-muted-foreground">(已保存,留空则不修改)</span>}
+        <form
+          className="mt-5 grid gap-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save.mutate();
+          }}
+        >
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">AI 服务</CardTitle>
+              <CardDescription>
+                任意 OpenAI 兼容接口,或 Cloudflare AI Gateway 的 provider 端点(网关需 Worker 配置{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-[0.85em]">AI_GATEWAY_TOKEN</code>)。
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4">
+              {!settings.encryptionEnabled && (
+                <div className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+                  <ShieldAlert className="mt-0.5 size-4 shrink-0" />
+                  <span>
+                    未设置 ENCRYPTION_KEY,API Key 将明文存库。建议:<code className="rounded bg-destructive/10 px-1">wrangler secret put ENCRYPTION_KEY</code>
+                  </span>
+                </div>
+              )}
+
+              <div className="grid gap-1.5">
+                <Label htmlFor="ai-base-url">Base URL</Label>
                 <Input
+                  id="ai-base-url"
+                  value={aiBaseUrl}
+                  onChange={(e) => setAiBaseUrl(e.target.value)}
+                  placeholder="https://api.deepseek.com/v1"
+                />
+              </div>
+
+              <div className="grid gap-1.5">
+                <div className="flex items-center gap-2">
+                  <Label htmlFor="ai-api-key">API Key</Label>
+                  {settings.hasApiKey && (
+                    <Badge variant="secondary" className="font-normal">
+                      已保存
+                    </Badge>
+                  )}
+                </div>
+                <Input
+                  id="ai-api-key"
                   type="password"
                   value={aiApiKey}
                   onChange={(e) => setAiApiKey(e.target.value)}
-                  placeholder={settings.hasApiKey ? "●●●●●●●●" : "sk-..."}
+                  placeholder={settings.hasApiKey ? "留空则不修改" : "sk-..."}
                   autoComplete="off"
                 />
-              </Label>
-              <Label className="grid gap-1.5">
-                模型
-                <Input value={aiModel} onChange={(e) => setAiModel(e.target.value)} placeholder="deepseek-chat" />
-              </Label>
+              </div>
 
-              <div className="flex items-center gap-3">
+              <div className="grid gap-1.5">
+                <Label htmlFor="ai-model">模型</Label>
+                <Input
+                  id="ai-model"
+                  value={aiModel}
+                  onChange={(e) => setAiModel(e.target.value)}
+                  placeholder="deepseek-chat"
+                />
+              </div>
+
+              <Separator />
+
+              <div className="flex flex-wrap items-center gap-2">
                 <Button type="button" variant="outline" size="sm" onClick={runTest} disabled={testing}>
+                  <PlugZap />
                   {testing ? "测试中…" : "测试连接"}
                 </Button>
                 {testResult && (
-                  <span className={`text-xs ${testResult.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}>
-                    {testResult.text}
+                  <span
+                    className={`text-xs ${testResult.ok ? "text-emerald-600 dark:text-emerald-400" : "text-destructive"}`}
+                  >
+                    {testResult.ok ? "✓" : "✗"} {testResult.text}
                   </span>
                 )}
               </div>
+            </CardContent>
+          </Card>
 
-              <h2 className="mt-2 text-sm font-semibold">数据保留</h2>
-              <Label className="grid gap-1.5">
-                已读文章保留天数(收藏永久保留)
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">数据保留</CardTitle>
+              <CardDescription>已读文章超过保留天数后自动清理,收藏的文章永久保留。</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid max-w-xs gap-1.5">
+                <Label htmlFor="retention">保留天数</Label>
                 <Input
+                  id="retention"
                   type="number"
                   min={7}
                   max={3650}
                   value={retentionDays}
                   onChange={(e) => setRetentionDays(e.target.value)}
                 />
-              </Label>
-              <Button type="submit" className="justify-self-start" disabled={save.isPending}>
-                保存设置
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+              </div>
+            </CardContent>
+          </Card>
 
+          <div className="flex justify-end">
+            <Button type="submit" disabled={save.isPending}>
+              <Save />
+              {save.isPending ? "保存中…" : "保存设置"}
+            </Button>
+          </div>
+        </form>
       </main>
     </Layout>
   );
