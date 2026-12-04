@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Pencil, Plus, RefreshCw, Rss, Trash2, X } from "lucide-react";
+import { AlertTriangle, Pencil, Plus, RefreshCw, Rss, Trash2 } from "lucide-react";
 import { addFeeds, deleteFeed, fetchFeedNow, listFeeds, updateFeed, type Feed } from "@/lib/api";
 import { fmtDate } from "@/lib/utils";
 import { Layout } from "@/components/layout";
@@ -35,6 +35,29 @@ export function FeedsPage() {
   const [deleteTarget, setDeleteTarget] = React.useState<Feed | null>(null);
 
   const [adding, setAdding] = React.useState(false);
+  const addCardRef = React.useRef<HTMLDivElement>(null);
+  const addBtnRef = React.useRef<HTMLButtonElement>(null);
+
+  // 点卡片以外的任何地方(或按 Esc)收起表单
+  React.useEffect(() => {
+    if (!adding) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (addCardRef.current?.contains(target)) return;
+      if (addBtnRef.current?.contains(target)) return;
+      setAdding(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAdding(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [adding]);
   const invalidate = () => queryClient.invalidateQueries();
 
   const add = useMutation({
@@ -71,14 +94,15 @@ export function FeedsPage() {
               {data ? `${data.feeds.length} 个源 · 每分钟检查到期任务` : "加载中…"}
             </p>
           </div>
-          <Button variant={adding ? "outline" : "default"} onClick={() => setAdding((v) => !v)}>
-            {adding ? <X /> : <Plus />}
-            {adding ? "取消" : "添加订阅"}
+          <Button ref={addBtnRef} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+            <Plus />
+            添加订阅
           </Button>
         </div>
 
         {adding && (
-          <Card className="mb-4 shrink-0">
+          <div ref={addCardRef} className="mb-4 shrink-0">
+            <Card>
             <CardHeader>
               <CardTitle className="text-base">添加订阅</CardTitle>
               <CardDescription>每行一条,可批量粘贴 RSS / Atom 地址。</CardDescription>
@@ -109,6 +133,7 @@ export function FeedsPage() {
               </form>
             </CardContent>
           </Card>
+          </div>
         )}
 
         <div className="min-h-0 space-y-3 pb-4 lg:flex-1 lg:overflow-y-auto lg:pr-1 lg:pb-0">
