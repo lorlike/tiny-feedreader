@@ -1,5 +1,9 @@
 name = "tiny-feedreader"
 main = "src/index.ts"
+
+# 只走自定义域名:workers.dev 在大陆被 DNS 污染,而 Cloudflare Access 可能把
+# 多域名应用重定向到它,导致登录后落到打不开的地址
+workers_dev = false
 compatibility_date = "2026-08-01"
 
 # 静态资源:前端 SPA 构建产物(frontend/ 由 Vite 构建到 frontend/dist)
