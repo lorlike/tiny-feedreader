@@ -99,7 +99,8 @@ export function sanitizeHtml(html: string, baseUrl?: string): string {
       }
     }
     if (isImg) {
-      el.setAttribute("loading", "lazy");
+      // 不用 loading="lazy":源里的图大多没写 width/height,懒加载时初始尺寸是 0×0,
+      // IntersectionObserver 对零面积元素不触发,图片会一直不加载。
       el.setAttribute("decoding", "async");
       // 不带 Referer:很多图床(B 站、微博等)对第三方 referer 直接 403,直链却能打开
       el.setAttribute("referrerpolicy", "no-referrer");
