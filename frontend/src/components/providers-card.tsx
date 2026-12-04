@@ -9,7 +9,7 @@ import {
   testProvider,
   updateProvider,
 } from "@/lib/api";
-import { PRESETS, presetByKey } from "@/lib/ai-presets";
+import { PRESETS, baseUrlTag, presetByKey } from "@/lib/ai-presets";
 import type { AiProvider, ProviderInput, ProviderKind } from "@/lib/types";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -220,7 +220,7 @@ function ProviderRow(props: {
         props.onDragEnd();
       }}
       onDragEnd={props.onDragEnd}
-      className={`flex items-center gap-2 rounded-lg border bg-card px-2 py-2 transition-shadow ${
+      className={`flex min-w-0 items-center gap-2 overflow-hidden rounded-lg border bg-card px-2 py-2 transition-shadow ${
         props.dragging ? "opacity-60 shadow-lg ring-2 ring-primary/40" : ""
       }`}
     >
@@ -243,21 +243,25 @@ function ProviderRow(props: {
             {p.name}
           </span>
           {p.kind === "workers-ai" ? (
-            <Badge variant="secondary" className="font-normal">
+            <Badge variant="secondary" className="shrink-0 font-normal">
               Workers AI
             </Badge>
           ) : (
-            p.hasApiKey && (
-              <Badge variant="outline" className="font-normal">
-                已存 Key
-              </Badge>
-            )
+            <Badge
+              variant="outline"
+              className="shrink-0 font-normal text-muted-foreground"
+              title={p.baseUrl}
+            >
+              {baseUrlTag(p.baseUrl) || "自定义"}
+            </Badge>
+          )}
+          {p.kind === "openai" && !p.hasApiKey && (
+            <Badge variant="outline" className="shrink-0 font-normal text-destructive">
+              缺 Key
+            </Badge>
           )}
         </div>
-        <p className="truncate text-xs text-muted-foreground">
-          {p.model}
-          {p.baseUrl ? ` · ${p.baseUrl.replace(/^https?:\/\//, "")}` : ""}
-        </p>
+        <p className="truncate text-xs text-muted-foreground">{p.model}</p>
       </div>
 
       <Switch checked={p.enabled} onCheckedChange={props.onToggle} aria-label={`启用 ${p.name}`} />

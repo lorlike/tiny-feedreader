@@ -89,3 +89,23 @@ export const PRESETS: Preset[] = [
 ];
 
 export const presetByKey = (key: string): Preset | undefined => PRESETS.find((p) => p.key === key);
+
+/**
+ * 从 Base URL 取一个短标识,用于列表里的一眼区分:
+ * - AI Gateway → `gateway/<provider>`,如 `gateway/openrouter`
+ * - 其它 → 去掉 www./api./open. 等前缀后的首段,如 `api.deepseek.com` → `deepseek`
+ */
+export function baseUrlTag(baseUrl: string): string {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    return "";
+  }
+  if (url.hostname === "gateway.ai.cloudflare.com") {
+    const provider = url.pathname.split("/").filter(Boolean).pop();
+    return provider ? `gateway/${provider}` : "gateway";
+  }
+  const labels = url.hostname.split(".").filter((l) => l && !["www", "api", "open", "api-v2"].includes(l));
+  return labels[0] ?? url.hostname;
+}
