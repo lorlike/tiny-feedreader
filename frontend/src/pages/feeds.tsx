@@ -1,6 +1,6 @@
 import * as React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, Pencil, Plus, RefreshCw, Rss, Trash2 } from "lucide-react";
+import { AlertTriangle, Pencil, Plus, RefreshCw, Rss, Trash2, X } from "lucide-react";
 import { addFeeds, deleteFeed, fetchFeedNow, listFeeds, updateFeed, type Feed } from "@/lib/api";
 import { fmtDate } from "@/lib/utils";
 import { Layout } from "@/components/layout";
@@ -34,11 +34,15 @@ export function FeedsPage() {
   const [editing, setEditing] = React.useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<Feed | null>(null);
 
+  const [adding, setAdding] = React.useState(false);
   const invalidate = () => queryClient.invalidateQueries();
 
   const add = useMutation({
     mutationFn: (urls: string) => addFeeds(urls),
-    onSuccess: (res) => toast({ message: `已添加 ${res.added} 个订阅源,正在后台抓取` }),
+    onSuccess: (res) => {
+      toast({ message: `已添加 ${res.added} 个订阅源,正在后台抓取` });
+      setAdding(false);
+    },
     onError: (e) => toast({ message: e.message, variant: "error" }),
     onSettled: invalidate,
   });
@@ -59,51 +63,55 @@ export function FeedsPage() {
 
   return (
     <Layout>
-      <main className="mx-auto w-full max-w-3xl px-4 pb-16 pt-6">
-        <div className="mb-4 flex items-end justify-between gap-2">
+      <div className="mx-auto flex w-full max-w-3xl flex-col px-4 pt-6 lg:h-[calc(100dvh-3.5rem)] lg:overflow-hidden lg:pb-4">
+        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
           <div>
             <h1 className="text-xl font-semibold">订阅源</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              {data ? `${data.feeds.length} 个源 · 每 10 分钟检查一次到期任务` : "加载中…"}
+              {data ? `${data.feeds.length} 个源 · 每分钟检查到期任务` : "加载中…"}
             </p>
           </div>
+          <Button variant={adding ? "outline" : "default"} onClick={() => setAdding((v) => !v)}>
+            {adding ? <X /> : <Plus />}
+            {adding ? "取消" : "添加订阅"}
+          </Button>
         </div>
 
-        <Card className="mb-5">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Plus className="size-4" />
-              添加订阅
-            </CardTitle>
-            <CardDescription>每行一条,可批量粘贴 RSS / Atom 地址。</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form
-              className="grid gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                add.mutate(new FormData(e.currentTarget).get("urls") as string);
-                (e.target as HTMLFormElement).reset();
-              }}
-            >
-              <Label htmlFor="new-feeds" className="sr-only">
-                Feed 地址
-              </Label>
-              <Textarea
-                id="new-feeds"
-                name="urls"
-                rows={4}
-                required
-                placeholder={"https://example.com/feed.xml\nhttps://other.example/rss"}
-              />
-              <Button type="submit" className="justify-self-start" disabled={add.isPending}>
-                {add.isPending ? "添加中…" : "添加"}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+        {adding && (
+          <Card className="mb-4 shrink-0">
+            <CardHeader>
+              <CardTitle className="text-base">添加订阅</CardTitle>
+              <CardDescription>每行一条,可批量粘贴 RSS / Atom 地址。</CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form
+                className="grid gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  add.mutate(new FormData(e.currentTarget).get("urls") as string);
+                  (e.target as HTMLFormElement).reset();
+                }}
+              >
+                <Label htmlFor="new-feeds" className="sr-only">
+                  Feed 地址
+                </Label>
+                <Textarea
+                  id="new-feeds"
+                  name="urls"
+                  rows={4}
+                  required
+                  autoFocus
+                  placeholder={"https://example.com/feed.xml\nhttps://other.example/rss"}
+                />
+                <Button type="submit" className="justify-self-start" disabled={add.isPending}>
+                  {add.isPending ? "添加中…" : "添加"}
+                </Button>
+              </form>
+            </CardContent>
+          </Card>
+        )}
 
-        <div className="space-y-3">
+        <div className="min-h-0 space-y-3 pb-4 lg:flex-1 lg:overflow-y-auto lg:pr-1 lg:pb-0">
           {isPending &&
             [...Array(3)].map((_, i) => <Skeleton key={i} className="h-28 w-full rounded-xl" />)}
 
@@ -133,7 +141,7 @@ export function FeedsPage() {
             <Card>
               <CardContent className="flex flex-col items-center gap-2 py-12 text-center text-sm text-muted-foreground">
                 <Rss className="size-6" />
-                还没有订阅源,用上面的表单添加吧。
+                还没有订阅源,点右上角「添加订阅」开始吧。
               </CardContent>
             </Card>
           )}
@@ -152,7 +160,7 @@ export function FeedsPage() {
             setDeleteTarget(null);
           }}
         />
-      </main>
+      </div>
     </Layout>
   );
 }
