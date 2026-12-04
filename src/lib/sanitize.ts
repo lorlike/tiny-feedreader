@@ -101,6 +101,8 @@ export function sanitizeHtml(html: string, baseUrl?: string): string {
     if (isImg) {
       el.setAttribute("loading", "lazy");
       el.setAttribute("decoding", "async");
+      // 不带 Referer:很多图床(B 站、微博等)对第三方 referer 直接 403,直链却能打开
+      el.setAttribute("referrerpolicy", "no-referrer");
     }
     if (tag === "a" && el.getAttribute("href")) {
       el.setAttribute("rel", "noopener noreferrer");

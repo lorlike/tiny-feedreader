@@ -51,3 +51,12 @@ describe("sanitizeHtml", () => {
     expect(sanitizeHtml("<p>a</p><!-- hidden comment --><p>b</p>")).not.toContain("comment");
   });
 });
+
+describe("图片的可加载性", () => {
+  it("img 自动加 no-referrer(图床对第三方 referer 会 403)", () => {
+    const out = sanitizeHtml('<img src="https://i1.hdslb.com/a.jpg">');
+    expect(out).toContain('referrerpolicy="no-referrer"');
+    expect(out).toContain('loading="lazy"');
+    expect(out).toContain('decoding="async"');
+  });
+});

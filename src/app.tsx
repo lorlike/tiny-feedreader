@@ -59,4 +59,11 @@ app.onError((err, c) => {
 
 // 其余路径(如 /article/3)交由静态资源层处理:命中文件直出,
 // 未命中按 SPA 回退返回 index.html(见 wrangler.toml not_found_handling)
-app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
+app.all("*", async (c) => {
+  const res = await c.env.ASSETS.fetch(c.req.raw);
+  // 页面级也关掉 Referer:历史文章里的 <img> 早就入库了(没有 referrerpolicy 属性),
+  // 靠这个响应头让它们的图片请求同样不带 referer
+  const headers = new Headers(res.headers);
+  headers.set("referrer-policy", "no-referrer");
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+});
