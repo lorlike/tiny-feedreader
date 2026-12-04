@@ -296,14 +296,23 @@ export function htmlToText(html: string): string {
  * 再降级看孙节点,避免整篇正文变成一块。
  * (linkedom 的类型声明都是值而非类型,这里用 inferred 的局部类型)
  */
+/**
+ * 该元素是否有可渲染内容:文字非空,**或者含图片**。
+ * 纯图块(figure>img、只包一张图的 p)文本为空,但必须保留,否则正文里的插图会整块消失。
+ */
+function isRenderableBlock(el: any): boolean {
+  if ((el.textContent ?? "").trim() !== "") return true;
+  return Boolean(el.querySelector?.("img"));
+}
+
 function blockElements(document: ReturnType<typeof parseFragment>["document"]) {
   const body = document.body;
   if (!body) return [];
-  const tops = [...body.children].filter((el) => (el.textContent ?? "").trim() !== "");
+  const tops = [...body.children].filter(isRenderableBlock);
   if (tops.length > 0) return tops;
   const inner = [];
   for (const el of body.children) {
-    const kids = [...el.children].filter((k) => (k.textContent ?? "").trim() !== "");
+    const kids = [...el.children].filter(isRenderableBlock);
     if (kids.length > 0) inner.push(...kids);
   }
   return inner.length > 0 ? inner : [];
@@ -336,6 +345,8 @@ export function chunkBlocks(blocks: string[], maxChars = 2500, maxBlocks = 20): 
   let current: number[] = [];
   let sum = 0;
   blocks.forEach((block, i) => {
+    // 纯图块没有文字,不需要翻译(但保留在正文块里参与渲染)
+    if (!block.trim()) return;
     if (current.length > 0 && (sum + textEncoder.encode(block).length > maxChars || current.length >= maxBlocks)) {
       groups.push(current);
       current = [];

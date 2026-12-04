@@ -9,6 +9,17 @@ describe("contentBlocks / splitBlocks", () => {
     expect(blocks[0].html).toBe("<h2>标题</h2>");
   });
 
+  it("纯图块(文本为空)也要保留,否则正文插图会消失", () => {
+    const html = '<p>文字</p><figure><img src="https://a/b.png"></figure><p><img src="https://a/c.png"></p>';
+    const blocks = contentBlocks(html);
+    expect(blocks.map((b) => b.html)).toEqual([
+      "<p>文字</p>",
+      '<figure><img src="https://a/b.png"></figure>',
+      '<p><img src="https://a/c.png"></p>',
+    ]);
+    expect(blocks[1].text).toBe("");
+  });
+
   it("无块级元素时整体作为一块", () => {
     const blocks = contentBlocks("纯文本内容");
     expect(blocks).toHaveLength(1);
@@ -23,6 +34,10 @@ describe("chunkBlocks", () => {
     const flat = groups.flat();
     expect(flat).toEqual(blocks.map((_, i) => i));
     for (const g of groups) expect(g.length).toBeLessThanOrEqual(3);
+  });
+
+  it("纯图块(空文本)不进入翻译批次", () => {
+    expect(chunkBlocks(["文字", "", "更多文字"])).toEqual([[0, 2]]);
   });
 
   it("单块超上限时独立成组", () => {
