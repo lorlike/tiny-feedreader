@@ -159,7 +159,7 @@ export function getSettings() {
   return api<Settings>("/api/settings");
 }
 
-export function saveSettings(patch: { retentionDays: number }) {
+export function saveSettings(patch: { retentionDays: number; noReferrer: boolean }) {
   return api<{ ok: true }>("/api/settings", { method: "PUT", json: patch });
 }
 

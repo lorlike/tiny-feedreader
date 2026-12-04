@@ -6,6 +6,7 @@ import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ProvidersCard } from "@/components/providers-card";
@@ -17,15 +18,22 @@ export function SettingsPage() {
   const { data: settings, isLoading } = useQuery({ queryKey: ["settings"], queryFn: getSettings });
 
   const [retentionDays, setRetentionDays] = React.useState("90");
+  const [noReferrer, setNoReferrer] = React.useState(true);
 
   // 查询返回后同步表单初值
   React.useEffect(() => {
-    if (settings) setRetentionDays(String(settings.retentionDays));
+    if (settings) {
+      setRetentionDays(String(settings.retentionDays));
+      setNoReferrer(settings.noReferrer);
+    }
   }, [settings]);
 
   const save = useMutation({
     mutationFn: () =>
-      saveSettings({ retentionDays: Math.min(3650, Math.max(7, Number(retentionDays) || 90)) }),
+      saveSettings({
+        retentionDays: Math.min(3650, Math.max(7, Number(retentionDays) || 90)),
+        noReferrer,
+      }),
     onSuccess: () => {
       toast({ message: "已保存" });
       queryClient.invalidateQueries({ queryKey: ["settings"] });
@@ -88,6 +96,24 @@ export function SettingsPage() {
                   value={retentionDays}
                   onChange={(e) => setRetentionDays(e.target.value)}
                 />
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">页面策略</CardTitle>
+              <CardDescription>
+                给页面响应加 <code className="rounded bg-muted px-1 py-0.5 text-[0.85em]">Referrer-Policy: no-referrer</code>,
+                让图片请求不带 Referer —— B 站、微博等图床会拦第三方 referer(403)。
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="flex items-center justify-between gap-3">
+                <Label htmlFor="no-referrer" className="text-sm font-normal">
+                  图片请求不携带 Referer
+                </Label>
+                <Switch id="no-referrer" checked={noReferrer} onCheckedChange={setNoReferrer} />
               </div>
             </CardContent>
           </Card>

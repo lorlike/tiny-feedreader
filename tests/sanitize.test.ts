@@ -42,7 +42,7 @@ describe("sanitizeHtml", () => {
     expect(sanitizeHtml(`<a href="data:text/html,evil">x</a>`)).not.toContain("data:text/html");
   });
 
-  it("img 加 decoding/referrerpolicy,但不加 lazy(零尺寸元素永远不会触发懒加载)", () => {
+  it("img 不加 lazy(零尺寸元素永远不会触发懒加载)", () => {
     const out = sanitizeHtml('<img src="https://a.example/b.png">');
     expect(out).not.toContain('loading="lazy"');
   });
@@ -53,9 +53,10 @@ describe("sanitizeHtml", () => {
 });
 
 describe("图片的可加载性", () => {
-  it("img 自动加 no-referrer(图床对第三方 referer 会 403)", () => {
+  it("img 不加 referrerpolicy(交给响应头)且不懒加载", () => {
     const out = sanitizeHtml('<img src="https://i1.hdslb.com/a.jpg">');
-    expect(out).toContain('referrerpolicy="no-referrer"');
+    // referrer 交给响应头(可在设置页开关),不在这里注入属性
+    expect(out).not.toContain("referrerpolicy");
     expect(out).not.toContain('loading="lazy"');
     expect(out).toContain('decoding="async"');
   });

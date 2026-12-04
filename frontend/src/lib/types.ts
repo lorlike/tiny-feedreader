@@ -68,6 +68,8 @@ export type Feed = {
 
 export type Settings = {
   retentionDays: number;
+  /** 页面是否下发 Referrer-Policy: no-referrer(图床常拦第三方 referer) */
+  noReferrer: boolean;
   encryptionEnabled: boolean;
 };
 

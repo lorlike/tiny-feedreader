@@ -61,10 +61,9 @@ app.onError((err, c) => {
 // 未命中按 SPA 回退返回 index.html(见 wrangler.toml not_found_handling)
 app.all("*", async (c) => {
   const res = await c.env.ASSETS.fetch(c.req.raw);
-  // 页面级也关掉 Referer:历史文章里的 <img> 早就入库了(没有 referrerpolicy 属性),
-  // 靠这个响应头让它们的图片请求同样不带 referer
   const headers = new Headers(res.headers);
-  headers.set("referrer-policy", "no-referrer");
+  // 页面级关掉 Referer:很多图床对第三方 referer 直接 403。可在设置页关闭。
+  if (c.get("settingsRow")?.noReferrer !== false) headers.set("referrer-policy", "no-referrer");
   // HTML 不缓存:否则改了 Worker 但 index.html 没变时,浏览器 304 会沿用旧响应头,
   // 新加的 referrer-policy 迟迟不生效。静态资源本身仍是带 hash 的强缓存。
   if ((res.headers.get("content-type") ?? "").includes("text/html")) {

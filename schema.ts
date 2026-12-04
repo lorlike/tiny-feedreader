@@ -4,6 +4,8 @@ import { index, integer, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqli
 export const settings = sqliteTable("settings", {
   id: integer("id").primaryKey(),
   retentionDays: integer("retention_days").notNull().default(90),
+  /** 页面响应头是否下发 Referrer-Policy: no-referrer(图床常拦第三方 referer) */
+  noReferrer: integer("no_referrer", { mode: "boolean" }).notNull().default(true),
 });
 
 /**

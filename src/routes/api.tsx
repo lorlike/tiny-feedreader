@@ -619,6 +619,7 @@ apiRoutes.get("/settings", (c) => {
   const row = c.get("settingsRow");
   return c.json({
     retentionDays: row?.retentionDays ?? 90,
+    noReferrer: row?.noReferrer ?? true,
     encryptionEnabled: Boolean(c.env.ENCRYPTION_KEY),
   });
 });
@@ -629,6 +630,7 @@ apiRoutes.put("/settings", async (c) => {
   const update: Partial<typeof settings.$inferInsert> = {
     retentionDays: Math.min(3650, Math.max(7, Number(body.retentionDays) || 90)),
   };
+  if (typeof body.noReferrer === "boolean") update.noReferrer = body.noReferrer;
   // 单行表:没有行(全新部署)时插入,否则更新
   await db
     .insert(settings)
