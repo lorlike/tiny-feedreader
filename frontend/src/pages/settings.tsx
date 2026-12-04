@@ -104,8 +104,9 @@ export function SettingsPage() {
             <CardHeader>
               <CardTitle className="text-base">页面策略</CardTitle>
               <CardDescription>
-                给页面响应加 <code className="rounded bg-muted px-1 py-0.5 text-[0.85em]">Referrer-Policy: no-referrer</code>,
-                让图片请求不带 Referer —— B 站、微博等图床会拦第三方 referer(403)。
+                给页面响应加{" "}
+                <code className="rounded bg-muted px-1 py-0.5 text-[0.85em]">Referrer-Policy: no-referrer</code>
+                ,让图片请求不带 Referer —— B 站、微博等图床会拦第三方 referer(403)。
               </CardDescription>
             </CardHeader>
             <CardContent>
