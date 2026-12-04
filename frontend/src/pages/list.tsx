@@ -82,10 +82,12 @@ export function ListPage() {
   const data = listQuery.data;
   const historyMode = filter === "history";
   const [readAllOpen, setReadAllOpen] = React.useState(false);
+  /** 桌面端列表在内部滚动,翻页后要把它滚回顶部(移动端仍滚窗口) */
+  const listRef = React.useRef<HTMLDivElement>(null);
 
   return (
     <Layout>
-      <div className="mx-auto flex w-full max-w-5xl flex-col lg:flex-row">
+      <div className="mx-auto flex w-full max-w-5xl flex-col lg:h-[calc(100dvh-3.5rem)] lg:flex-row lg:overflow-hidden">
         <Sidebar
           filter={filter}
           feedId={feedId}
@@ -97,7 +99,7 @@ export function ListPage() {
           onSearch={(nextQ) => setParam({ q: nextQ || null, feed: null })}
         />
 
-        <main className="min-w-0 flex-1 px-4 py-4">
+        <main className="flex min-w-0 flex-1 flex-col px-4 py-4 lg:min-h-0">
           <div className="mb-3 flex flex-wrap items-center gap-2">
             {filter !== "history" && filter !== "starred" && (
               <Button variant="outline" size="sm" onClick={() => setReadAllOpen(true)} disabled={readAllMut.isPending}>
@@ -125,6 +127,7 @@ export function ListPage() {
             </div>
           )}
 
+          <div ref={listRef} className="min-h-0 lg:flex-1 lg:overflow-y-auto lg:pr-1">
           {listQuery.isPending ? (
             <div className="space-y-2">
               {[...Array(6)].map((_, i) => (
@@ -147,14 +150,18 @@ export function ListPage() {
               </CardContent>
             </Card>
           )}
+          </div>
 
           {data && data.totalPages > 1 && (
-            <ArticlePagination
-              page={data.page}
-              totalPages={data.totalPages}
-              fetching={listQuery.isFetching}
-              onPageChange={(next) => setParam({ page: next > 1 ? String(next) : null }, false)}
-            />
+            <div className="shrink-0 border-t pt-2 lg:mt-2">
+              <ArticlePagination
+                page={data.page}
+                totalPages={data.totalPages}
+                fetching={listQuery.isFetching}
+                onPageChange={(next) => setParam({ page: next > 1 ? String(next) : null }, false)}
+                onScrolledTop={() => listRef.current?.scrollTo({ top: 0 })}
+              />
+            </div>
           )}
         </main>
 
@@ -180,12 +187,14 @@ function ArticlePagination(props: {
   totalPages: number;
   fetching: boolean;
   onPageChange: (page: number) => void;
+  onScrolledTop: () => void;
 }) {
-  const { page, totalPages, fetching, onPageChange } = props;
+  const { page, totalPages, fetching, onPageChange, onScrolledTop } = props;
   const go = (next: number) => {
     if (next < 1 || next > totalPages || next === page || fetching) return;
     onPageChange(next);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    onScrolledTop();
+    window.scrollTo({ top: 0 });
   };
 
   return (
@@ -249,7 +258,7 @@ function Sidebar(props: {
   onSearch: (q: string) => void;
 }) {
   return (
-    <aside className="w-full shrink-0 border-b bg-muted/30 p-3 lg:w-64 lg:border-b-0 lg:border-r">
+    <aside className="w-full shrink-0 border-b bg-muted/30 p-3 lg:h-full lg:w-64 lg:overflow-y-auto lg:border-b-0 lg:border-r">
       <form
         className="relative"
         onSubmit={(e) => {

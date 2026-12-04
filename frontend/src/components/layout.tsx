@@ -9,7 +9,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 export function Layout({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-background/80 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6">
+      <header className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-2 border-b bg-background/80 px-4 py-2 backdrop-blur supports-[backdrop-filter]:bg-background/60 sm:px-6 lg:h-14 lg:flex-nowrap lg:py-0">
         <NavLink to="/" className="font-semibold tracking-tight">
           tiny-feedreader
         </NavLink>
