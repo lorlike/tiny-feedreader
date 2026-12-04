@@ -36,7 +36,6 @@ export function FeedsPage() {
 
   const [adding, setAdding] = React.useState(false);
   const addCardRef = React.useRef<HTMLDivElement>(null);
-  const addBtnRef = React.useRef<HTMLButtonElement>(null);
 
   // 点卡片以外的任何地方(或按 Esc)收起表单
   React.useEffect(() => {
@@ -45,7 +44,6 @@ export function FeedsPage() {
       const target = e.target as Node | null;
       if (!target) return;
       if (addCardRef.current?.contains(target)) return;
-      if (addBtnRef.current?.contains(target)) return;
       setAdding(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -94,10 +92,12 @@ export function FeedsPage() {
               {data ? `${data.feeds.length} 个源 · 每分钟检查到期任务` : "加载中…"}
             </p>
           </div>
-          <Button ref={addBtnRef} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
-            <Plus />
-            添加订阅
-          </Button>
+          {!adding && (
+            <Button onClick={() => setAdding(true)}>
+              <Plus />
+              添加订阅
+            </Button>
+          )}
         </div>
 
         {adding && (
