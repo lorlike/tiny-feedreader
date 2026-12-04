@@ -6,8 +6,10 @@ import { getArticle, setArticleState } from "@/lib/api";
 import { renderMath } from "@/lib/math";
 import type { ArticleBlock } from "@/lib/types";
 import { fmtDate } from "@/lib/utils";
+import { Check, Star } from "lucide-react";
 import { Layout } from "@/components/layout";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/toaster";
 
@@ -109,15 +111,18 @@ export function ArticlePage() {
                 原文 ↗
               </a>
             )}
-            <StarButton id={article.id} isStarred={article.isStarred} />
-            <ReadToggle id={article.id} isRead={article.isRead} />
+            <span className="ml-auto flex items-center gap-1">
+              <StarButton id={article.id} isStarred={article.isStarred} />
+              <ReadToggle id={article.id} isRead={article.isRead} />
+            </span>
           </div>
         </header>
 
         <SummaryBox id={article.id} state={article.aiSummaryState} summary={article.aiSummary} aiConfigured={aiConfigured} />
 
         {showTranslateSection && (
-          <section className="my-5 rounded-lg border border-l-primary/70 bg-card px-4 py-3">
+          <Card className="my-5 gap-0 border-l-2 border-l-primary/70 py-3">
+            <CardContent className="px-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-xs font-semibold uppercase tracking-wide text-primary">翻译</h2>
               <div className="flex items-center gap-2">
@@ -143,7 +148,8 @@ export function ArticlePage() {
             {transState === "error" && !translating && (
               <p className="mt-2 text-sm text-destructive">翻译失败,请检查 AI 设置后重试。</p>
             )}
-          </section>
+            </CardContent>
+          </Card>
         )}
 
         <ArticleBody blocks={blocks} onlyTranslation={onlyTranslation} />
@@ -164,9 +170,10 @@ function StarButton({ id, isStarred }: { id: number; isStarred: boolean }) {
     onError: (e) => toast({ message: e.message, variant: "error" }),
   });
   return (
-    <button type="button" className="cursor-pointer hover:underline" onClick={() => mutate.mutate()}>
-      {isStarred ? "★ 已收藏" : "☆ 收藏"}
-    </button>
+    <Button variant="ghost" size="sm" className="text-xs" onClick={() => mutate.mutate()} disabled={mutate.isPending}>
+      <Star className={isStarred ? "fill-primary text-primary" : undefined} />
+      {isStarred ? "已收藏" : "收藏"}
+    </Button>
   );
 }
 
@@ -183,9 +190,10 @@ function ReadToggle({ id, isRead }: { id: number; isRead: boolean }) {
     onError: (e) => toast({ message: e.message, variant: "error" }),
   });
   return (
-    <button type="button" className="cursor-pointer hover:underline" onClick={() => mutate.mutate()}>
+    <Button variant="ghost" size="sm" className="text-xs" onClick={() => mutate.mutate()} disabled={mutate.isPending}>
+      <Check className="text-muted-foreground" />
       {isRead ? "标为未读" : "标为已读"}
-    </button>
+    </Button>
   );
 }
 
@@ -224,7 +232,8 @@ function SummaryBox(props: { id: number; state: string; summary: string | null; 
   };
 
   return (
-    <section className="my-5 rounded-lg border border-l-primary/70 bg-card px-4 py-3">
+    <Card className="my-5 gap-0 border-l-2 border-l-primary/70 py-3">
+      <CardContent className="px-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-xs font-semibold uppercase tracking-wide text-primary">AI 摘要</h2>
         {props.aiConfigured && state !== "done" && (
@@ -245,7 +254,8 @@ function SummaryBox(props: { id: number; state: string; summary: string | null; 
       {state === "error" && !busy && (
         <p className="mt-2 text-sm text-destructive">生成失败,请检查 AI 设置后重试。</p>
       )}
-    </section>
+      </CardContent>
+    </Card>
   );
 }
 

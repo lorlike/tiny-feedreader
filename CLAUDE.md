@@ -7,7 +7,7 @@
 单用户极简 RSS 阅读器,类 Miniflux,带 AI 摘要与翻译。部署在 Cloudflare Workers(单 Worker + D1 + Cron),前端为 Vite + React 19 SPA。
 
 - **Worker(`src/`)**:Hono 纯 JSON API(`/api/*`)+ 静态资源回退 + scheduled 定时任务
-- **前端(`frontend/`)**:React 19 + React Router 7 + TanStack Query 5 + Tailwind v4,组件按 shadcn/ui 约定手写在 `src/components/ui/`
+- **前端(`frontend/`)**:React 19 + React Router 7 + TanStack Query 5 + Tailwind v4 + shadcn/ui(Radix,源码在 `src/components/ui/`)
 - **数据**:D1(SQLite);jobs 表充当任务队列(抓取/全文提取/AI 三类)
 
 ## 常用命令
@@ -29,6 +29,7 @@ pnpm deploy           # = build:web + wrangler deploy
 - **fetch_feed 分片**:单次最多处理 5 条(CHUNK),剩余条目序列化进续跑任务 payload;**绝不能靠重新抓源续跑**(源会 304)。
 - **手动 AI = SSE 流式直连**(`/api/articles/:id/{summarize,translate}/stream`),自动(按源开关)= 任务队列;两条路径共用提示词/分块,结果都落库(`ai_summary` / `translated_blocks` 与正文块对齐)。
 - **搜索** = 标题+正文 LIKE(`%`/`_` 已转义),无 FTS。
+- **列表分页** = 页码式(`?page=` + `LIMIT/OFFSET` + `count(*)`),每页 20,越界收敛到末页;`lib/pagination.ts` 的 `pageWindow()` 决定页码序列。
 - **AI 走 Cloudflare AI Gateway** = `ai_base_url` 指向 `gateway.ai.cloudflare.com/v1/<acct>/<gateway>/openrouter`,请求带 `cf-aig-authorization`(`AI_GATEWAY_TOKEN` secret,仅在网关域名下发)。网关日志能看到上游状态码,排查供应商问题先看它。
 - **数学公式** = 入库前 `normalizeMath` 把 MathML/`math/tex` script/公式图片/`\[…\]`/HTML 转义统一成 `$…$`、`$$…$$` 明文;前端 KaTeX 动态 import(无公式不下载 JS/CSS)。
 - **鉴权** = Cloudflare Access 边缘拦人 + Worker 内 jose 验签(`src/lib/access.ts`,校验 `Cf-Access-Jwt-Assertion` 的签名/iss/aud/exp);应用内**没有**密码、会话表、登录页。前端 `App.tsx` 只剩路由,顶栏用 `GET /api/me` 显示邮箱,「退出」指向 Access 的 `/cdn-cgi/access/logout`。配置在 `wrangler.toml` 的 `[vars]`(`ACCESS_TEAM_DOMAIN`/`ACCESS_AUD`),本地靠 `.dev.vars` 的 `ACCESS_DEV_BYPASS=1` 放行。

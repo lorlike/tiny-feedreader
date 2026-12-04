@@ -11,9 +11,11 @@ import {
 import { fmtDate } from "@/lib/utils";
 import { Layout } from "@/components/layout";
 import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -45,7 +47,12 @@ export function FeedsPage() {
   return (
     <Layout>
       <main className="mx-auto max-w-3xl px-4 pb-16 pt-6">
-        <h1 className="mb-4 text-xl font-semibold">订阅源</h1>
+        <h1 className="mb-4 text-xl font-semibold">
+          订阅源
+          <span className="ml-2 align-middle text-sm font-normal text-muted-foreground">
+            {data?.feeds.length ?? 0} 个
+          </span>
+        </h1>
 
         <Card className="mb-5">
           <CardHeader>
@@ -125,7 +132,7 @@ export function FeedsPage() {
   );
 }
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+
 
 function FeedRow(props: {
   feed: Feed;
@@ -135,7 +142,7 @@ function FeedRow(props: {
 }) {
   const { feed: f } = props;
   return (
-    <div className="flex flex-col gap-3 rounded-xl border bg-card p-4 sm:flex-row sm:items-center sm:justify-between">
+    <Card className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
         <div className="flex items-center gap-2">
           <a href={`/?filter=all&feed=${f.id}`} className="truncate font-semibold hover:underline">
@@ -164,7 +171,7 @@ function FeedRow(props: {
           删除
         </Button>
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -203,10 +210,13 @@ function FeedEditCard({ feed, onDone }: { feed: Feed; onDone: () => void }) {
   });
 
   return (
-    <div className="rounded-xl border border-primary/50 bg-card p-4">
-      <p className="mb-3 text-sm text-muted-foreground">
+    <Card className="border-primary/50">
+      <CardHeader>
+      <p className="text-sm text-muted-foreground">
         {feed.title}(<span className="break-all">{feed.url}</span>)
       </p>
+      </CardHeader>
+      <CardContent>
       <form
         className="grid gap-3"
         onSubmit={(e) => {
@@ -218,20 +228,21 @@ function FeedEditCard({ feed, onDone }: { feed: Feed; onDone: () => void }) {
           显示名称(留空使用 feed 自带标题)
           <Input value={titleOverride} onChange={(e) => setTitleOverride(e.target.value)} />
         </Label>
-        <Label className="grid gap-1.5">
-          抓取间隔
-          <select
-            className="h-9 rounded-md border border-input bg-transparent px-3 text-sm"
-            value={interval}
-            onChange={(e) => setIntervalValue(Number(e.target.value))}
-          >
-            {INTERVALS.map(([v, label]) => (
-              <option key={v} value={v}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Label>
+        <div className="grid gap-1.5">
+          <Label htmlFor={`interval-${feed.id}`}>抓取间隔</Label>
+          <Select value={String(interval)} onValueChange={(v) => setIntervalValue(Number(v))}>
+            <SelectTrigger id={`interval-${feed.id}`} className="w-full sm:w-48">
+              <SelectValue placeholder="选择间隔" />
+            </SelectTrigger>
+            <SelectContent>
+              {INTERVALS.map(([v, label]) => (
+                <SelectItem key={v} value={String(v)}>
+                  {label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         <label className="flex items-center gap-2 text-sm">
           <Switch checked={full} onCheckedChange={setFull} /> 全文提取(源只给摘要时,抓原文页正文)
         </label>
@@ -250,6 +261,7 @@ function FeedEditCard({ feed, onDone }: { feed: Feed; onDone: () => void }) {
           </Button>
         </div>
       </form>
-    </div>
+      </CardContent>
+    </Card>
   );
 }

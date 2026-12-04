@@ -81,7 +81,7 @@ export function SettingsPage() {
 
         <Card className="mb-5">
           <CardHeader>
-            <CardTitle className="text-base">AI 服务(OpenAI 兼容接口)</CardTitle>
+            <CardTitle className="text-base">AI 服务</CardTitle>
           </CardHeader>
           <CardContent>
             {!settings.encryptionEnabled && (

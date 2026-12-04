@@ -1,4 +1,4 @@
-import { and, desc, eq, isNotNull, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { Hono, type Context } from "hono";
 import { streamSSE } from "hono/streaming";
 import { articles, feeds, jobs, settings } from "../../schema";
@@ -21,7 +21,8 @@ import { enqueueJob, enqueueDueFeeds, executeJobs } from "../jobs/runner";
 
 type Action = "read" | "unread" | "star" | "unstar";
 
-const PAGE_SIZE = 50;
+/** 列表分页大小 */
+const PAGE_SIZE = 20;
 
 async function unreadTotal(db: ReturnType<typeof createDb>): Promise<number> {
   const [row] = await db.select({ count: sql<number>`count(*)` }).from(articles).where(eq(articles.isRead, false));
@@ -351,21 +352,32 @@ apiRoutes.get("/articles", async (c) => {
   }
 
   const q = (c.req.query("q") ?? "").trim();
-  let resultCount: number | null = null;
   if (q) {
     const pattern = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
     conds.push(
       sql`(${articles.title} LIKE ${pattern} ESCAPE '\\' OR ${articles.contentHtml} LIKE ${pattern} ESCAPE '\\')`,
     );
-    const [cnt] = await db
-      .select({ n: sql<number>`count(*)` })
-      .from(articles)
-      .innerJoin(feeds, eq(articles.feedId, feeds.id))
-      .where(and(...conds));
-    resultCount = Number(cnt?.n ?? 0);
   }
 
-  const baseQuery = db
+  if (mode === "history") conds.push(eq(articles.isRead, true), isNotNull(articles.readAt));
+
+  // 分页:页码从 1 开始;总数用于渲染页码
+  const pageParam = Number(c.req.query("page") ?? "1");
+  const requestedPage = Number.isInteger(pageParam) && pageParam > 0 ? pageParam : 1;
+  const pageSize = PAGE_SIZE;
+  const where = conds.length > 0 ? and(...conds) : undefined;
+
+  const [countRow] = await db
+    .select({ n: sql<number>`count(*)` })
+    .from(articles)
+    .innerJoin(feeds, eq(articles.feedId, feeds.id))
+    .where(where);
+  const total = Number(countRow?.n ?? 0);
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  // 手改 URL 跳到越界页时收敛到最后一页,避免空白列表
+  const page = Math.min(requestedPage, totalPages);
+
+  const rows = await db
     .select({
       id: articles.id,
       title: articles.title,
@@ -376,61 +388,19 @@ apiRoutes.get("/articles", async (c) => {
       feedTitle: feedTitleSql,
     })
     .from(articles)
-    .innerJoin(feeds, eq(articles.feedId, feeds.id));
-
-  let rows;
-  let nextCursor: string | null = null;
-
-  if (mode === "history") {
-    conds.push(eq(articles.isRead, true), isNotNull(articles.readAt));
-    const cursorParam = c.req.query("cursor");
-    if (cursorParam) {
-      const [cr, ci] = cursorParam.split(",").map(Number);
-      if (Number.isInteger(cr) && Number.isInteger(ci)) {
-        conds.push(or(lt(articles.readAt, cr), and(eq(articles.readAt, cr), lt(articles.id, ci))));
-      }
-    }
-    rows = await baseQuery.where(and(...conds)).orderBy(desc(articles.readAt), desc(articles.id)).limit(PAGE_SIZE + 1);
-    const hasMore = rows.length > PAGE_SIZE;
-    const last = rows[PAGE_SIZE - 1];
-    if (hasMore && last) nextCursor = `${last.readAt},${last.id}`;
-  } else if (mode === "feed") {
-    // 源内也按 pubDate 倒序(与全局一致),游标为 publishedAt,id
-    const cursorParam = c.req.query("cursor");
-    if (cursorParam) {
-      const [cp, ci] = cursorParam.split(",").map(Number);
-      if (Number.isInteger(cp) && Number.isInteger(ci)) {
-        conds.push(or(lt(articles.publishedAt, cp), and(eq(articles.publishedAt, cp), lt(articles.id, ci))));
-      }
-    }
-    rows = await baseQuery
-      .where(conds.length > 0 ? and(...conds) : undefined)
-      .orderBy(desc(articles.publishedAt), desc(articles.id))
-      .limit(PAGE_SIZE + 1);
-    const hasMore = rows.length > PAGE_SIZE;
-    const last = rows[PAGE_SIZE - 1];
-    if (hasMore && last) nextCursor = `${last.publishedAt},${last.id}`;
-  } else {
-    const cursorParam = c.req.query("cursor");
-    if (cursorParam) {
-      const [cp, ci] = cursorParam.split(",").map(Number);
-      if (Number.isInteger(cp) && Number.isInteger(ci)) {
-        conds.push(or(lt(articles.publishedAt, cp), and(eq(articles.publishedAt, cp), lt(articles.id, ci))));
-      }
-    }
-    rows = await baseQuery
-      .where(conds.length > 0 ? and(...conds) : undefined)
-      .orderBy(desc(articles.publishedAt), desc(articles.id))
-      .limit(PAGE_SIZE + 1);
-    const hasMore = rows.length > PAGE_SIZE;
-    const last = rows[PAGE_SIZE - 1];
-    if (hasMore && last) nextCursor = `${last.publishedAt},${last.id}`;
-  }
+    .innerJoin(feeds, eq(articles.feedId, feeds.id))
+    .where(where)
+    .orderBy(...(mode === "history" ? [desc(articles.readAt), desc(articles.id)] : [desc(articles.publishedAt), desc(articles.id)]))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
 
   return c.json({
-    items: rows.slice(0, PAGE_SIZE),
-    nextCursor,
-    resultCount,
+    items: rows,
+    page,
+    pageSize,
+    total,
+    totalPages,
+    resultCount: q ? total : null,
     unreadTotal,
     feeds: feedRows.map((f) => ({ id: f.id, title: f.title, unread: unreadByFeed.get(f.id) ?? 0 })),
   });

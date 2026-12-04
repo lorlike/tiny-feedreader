@@ -32,7 +32,7 @@
 |---|---|---|
 | 运行时 | Cloudflare Workers(模块语法) | 需求确定;D1/Cron 免费额度一站式 |
 | 后端框架 | Hono(纯 JSON API,无 SSR) | SPA 架构,Worker 只出 /api/* 与静态资源 |
-| 前端 | Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui 风格组件 | 组件生态与可维护性;纯 SPA 避免 Workers SSR CPU 压力 |
+| 前端 | Vite + React 19 + TypeScript + Tailwind v4 + shadcn/ui(Radix) | 组件生态与可维护性;纯 SPA 避免 Workers SSR CPU 压力 |
 | 数据库 | D1 + Drizzle ORM | 免费额度足够;Drizzle 提供类型安全与迁移,便于将来换库 |
 | 包管理 | pnpm(单包,前端依赖同根) | 用户指定 |
 | Feed 解析 | fast-xml-parser | 纯 JS、Workers 兼容、CPU 开销低;RSS 2.0 / Atom / RSS 1.0 自行归一化 |
@@ -136,9 +136,9 @@ jobs
 │   └── src/
 │       ├── main.tsx           # QueryClient + Toaster + Router 装配
 │       ├── App.tsx            # 纯路由(鉴权在边缘完成,前端无门卫)
-│       ├── pages/             # list / article / feeds / settings
+│       ├── pages/             # list(分页) / article / feeds / settings
 │       ├── components/
-│       │   ├── ui/            # shadcn 风格基础组件(button/input/card/dialog/switch…)
+│       │   ├── ui/            # shadcn/ui 组件源码(Radix:button/card/select/tabs/pagination/alert-dialog…)
 │       │   ├── layout.tsx     # 顶栏(导航 + 主题切换 + Access 用户/登出)
 │       │   ├── confirm-dialog.tsx  # 破坏性操作二次确认
 │       │   └── toaster.tsx    # 页内 toast
@@ -152,7 +152,9 @@ jobs
     └── routes/api.tsx         # 全部 JSON 端点
 ```
 
-前端为 **Vite + React SPA**(`frontend/`):React 19 + React Router 7 + TanStack Query 5 + Tailwind v4,组件按 shadcn/ui 约定手写在 `src/components/ui/`(Button/Input/Card/Badge/Switch 等,zinc 主题、跟随系统暗色)。页面:文章列表(侧栏筛选 + 搜索 + 分页)、文章页(SSE 流式 AI + 双语切换)、订阅源管理、设置。交互约束见下方前端交互约束段落。
+前端为 **Vite + React SPA**(`frontend/`):React 19 + React Router 7 + TanStack Query 5 + Tailwind v4 + **shadcn/ui**(`new-york` 风格、Radix 原语,组件源码在 `src/components/ui/`:button/card/input/label/badge/select/switch/tabs/pagination/dropdown-menu/alert-dialog/separator/skeleton/textarea)。页面:文章列表(侧栏筛选 + 搜索 + **页码分页**,每页 20 篇)、文章页(SSE 流式 AI + 双语切换)、订阅源管理、设置。
+
+列表分页是**页码式**(服务端 `LIMIT/OFFSET` + `count(*)`),不用游标:个人量级(万级以内)offset 足够快,换来「可跳页、可显示总页数」的体验;`pageWindow()`(`lib/pagination.ts`)只渲染两端 + 当前页邻域,页数多时用省略号。切筛选/搜索会重置到第 1 页。
 
 **前端交互约束**:禁止使用原生 `alert` / `confirm` / `prompt` 弹窗——错误与结果提示一律用页内 toast(`ToasterProvider`,自动消失);破坏性操作(全部标已读、删除订阅源等)用 **Dialog 二次确认**(`ConfirmDialog`:标题 + 说明 + 取消/确认按钮,Radix Dialog 实现,Esc 与点击遮罩可取消)。
 
@@ -163,7 +165,7 @@ jobs
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | `/api/me` | 当前 Access 用户:`{email, serviceToken, accessLogoutUrl}`(顶栏显示与登出入口) |
-| GET | `/api/articles` | 文章列表:`?filter=unread\|all\|starred\|history&feed=<id>&q=<关键词>&cursor=<id>`;返回 `{items, nextCursor, resultCount, unreadTotal, feeds}`;history 按已读时刻倒序,其余按发布时间倒序(游标 `publishedAt,id`) |
+| GET | `/api/articles` | 文章列表:`?filter=unread\|all\|starred\|history&feed=<id>&q=<关键词>&page=<n>`;返回 `{items, page, pageSize, total, totalPages, resultCount, unreadTotal, feeds}`;history 按已读时刻倒序,其余按发布时间倒序;页码越界收敛到最后一页 |
 | GET | `/api/articles/:id` | 文章详情:正文块 + 双语译文 + AI 状态;**打开即标已读** |
 | POST | `/api/articles/:id/read\|unread\|star\|unstar` | 单篇状态切换(JSON) |
 | POST | `/api/articles/read-all` | 全部标为已读,`{feedId?}` 限定作用域;不写 read_at(不进浏览历史) |

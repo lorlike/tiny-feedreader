@@ -22,7 +22,10 @@ export type ArticleListItem = {
 
 export type ArticleListResult = {
   items: ArticleListItem[];
-  nextCursor: string | null;
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
   resultCount: number | null;
   unreadTotal: number;
   feeds: FeedLink[];

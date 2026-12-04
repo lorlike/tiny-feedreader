@@ -27,13 +27,13 @@ export function getMe() {
   return api<Identity>("/api/me");
 }
 
-export type ListParams = { filter: string; feed?: number; q?: string; cursor?: string };
+export type ListParams = { filter: string; feed?: number; q?: string; page?: number };
 
 export function listArticles(p: ListParams) {
   const sp = new URLSearchParams({ filter: p.filter });
   if (p.feed) sp.set("feed", String(p.feed));
   if (p.q) sp.set("q", p.q);
-  if (p.cursor) sp.set("cursor", p.cursor);
+  if (p.page && p.page > 1) sp.set("page", String(p.page));
   return api<ArticleListResult>(`/api/articles?${sp}`);
 }
 
