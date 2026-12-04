@@ -152,7 +152,7 @@ jobs
     └── routes/api.tsx         # 全部 JSON 端点
 ```
 
-前端为 **Vite + React SPA**(`frontend/`):React 19 + React Router 7 + TanStack Query 5 + Tailwind v4 + **shadcn/ui**(`new-york` 风格、Radix 原语,组件源码在 `src/components/ui/`:button/card/input/label/badge/select/switch/tabs/pagination/dropdown-menu/alert-dialog/separator/skeleton/textarea)。页面:文章列表(侧栏筛选 + 搜索 + **页码分页**,每页 20 篇)、文章页(SSE 流式 AI + 双语切换)、订阅源管理、设置。
+前端为 **Vite + React SPA**(`frontend/`):React 19 + React Router 7 + TanStack Query 5 + Tailwind v4 + **shadcn/ui**(`new-york` 风格、Radix 原语,组件源码在 `src/components/ui/`:button/card/input/label/badge/select/switch/tabs/pagination/dropdown-menu/alert-dialog/separator/skeleton/textarea)。页面:文章列表(侧栏筛选 + 搜索 + **页码分页**,每页 10 篇)、文章页(SSE 流式 AI + 双语切换)、订阅源管理、设置。
 
 列表分页是**页码式**(服务端 `LIMIT/OFFSET` + `count(*)`),不用游标:个人量级(万级以内)offset 足够快,换来「可跳页、可显示总页数」的体验;`pageWindow()`(`lib/pagination.ts`)只渲染两端 + 当前页邻域,页数多时用省略号。切筛选/搜索会重置到第 1 页。
 

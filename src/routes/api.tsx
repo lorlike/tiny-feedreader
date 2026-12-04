@@ -22,7 +22,7 @@ import { enqueueJob, enqueueDueFeeds, executeJobs } from "../jobs/runner";
 type Action = "read" | "unread" | "star" | "unstar";
 
 /** 列表分页大小 */
-const PAGE_SIZE = 20;
+const PAGE_SIZE = 10;
 
 async function unreadTotal(db: ReturnType<typeof createDb>): Promise<number> {
   const [row] = await db.select({ count: sql<number>`count(*)` }).from(articles).where(eq(articles.isRead, false));
