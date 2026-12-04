@@ -2,7 +2,7 @@ import * as React from "react";
 import { Link, useParams } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { consumeSSE } from "@/lib/sse";
-import { getArticle, setArticleState } from "@/lib/api";
+import { apiFetch, getArticle, setArticleState } from "@/lib/api";
 import { renderMath } from "@/lib/math";
 import type { ArticleBlock } from "@/lib/types";
 import { fmtDate } from "@/lib/utils";
@@ -69,7 +69,7 @@ export function ArticlePage() {
     setTransStateOverride("running");
     setBlocksOverride(query.data.blocks.map((b) => ({ ...b, trans: null })));
     try {
-      const res = await fetch(`/api/articles/${id}/translate/stream`, { method: "POST" });
+      const res = await apiFetch(`/api/articles/${id}/translate/stream`, { method: "POST" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || `HTTP ${res.status}`);
@@ -212,7 +212,7 @@ function SummaryBox(props: { id: number; state: string; summary: string | null; 
     setState("running");
     setText("");
     try {
-      const res = await fetch(`/api/articles/${props.id}/summarize/stream`, { method: "POST" });
+      const res = await apiFetch(`/api/articles/${props.id}/summarize/stream`, { method: "POST" });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.error || `HTTP ${res.status}`);
