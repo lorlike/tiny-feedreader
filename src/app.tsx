@@ -65,5 +65,10 @@ app.all("*", async (c) => {
   // 靠这个响应头让它们的图片请求同样不带 referer
   const headers = new Headers(res.headers);
   headers.set("referrer-policy", "no-referrer");
+  // HTML 不缓存:否则改了 Worker 但 index.html 没变时,浏览器 304 会沿用旧响应头,
+  // 新加的 referrer-policy 迟迟不生效。静态资源本身仍是带 hash 的强缓存。
+  if ((res.headers.get("content-type") ?? "").includes("text/html")) {
+    headers.set("cache-control", "no-store");
+  }
   return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
 });
